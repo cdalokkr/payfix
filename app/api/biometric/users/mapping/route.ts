@@ -1,282 +1,268 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createClient } from '@supabase/supabase-js';
-import { resolveTrustedTenantFromRequest } from '@/lib/tenant/trusted-context';
+import { and, asc, desc, eq, inArray, ne, or, isNull } from 'drizzle-orm';
+import { db } from '@/lib/db';
+import { biometricRawLogs, employeeSettings, profiles } from '@/lib/db/schema';
+import { tenantStorage } from '@/lib/tenant/store';
+import { requireBiometricStaffContext } from '@/lib/services/biometric-tenant.service';
 
-const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://hkbbybkeatrtdbqfurtc.supabase.co';
-const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImhrYmJ5YmtlYXRydGRicWZ1cnRjIiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImlhdCI6MTc2ODEzNDgyNCwiZXhwIjoyMDgzNzEwODI0fQ.lAA8KBHLLTVNdFFGFxS3ycJdcrkCE5LC-S9bDDOfcH4';
-
-const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
-
-async function resolveTenantId(req: NextRequest): Promise<string> {
-    try {
-        const trusted = await resolveTrustedTenantFromRequest(req);
-        if (trusted?.tenantId) return trusted.tenantId;
-    } catch {
-        // Fall through
-    }
-
-    const headerTenantId = req.headers.get('x-tenant-id');
-    if (headerTenantId) return headerTenantId;
-
-    const { data: primaryTenant } = await supabase
-        .from('tenants')
-        .select('id')
-        .eq('slug', 'primary')
-        .maybeSingle();
-
-    return primaryTenant?.id || 'c3e28d92-e3ea-4fe0-8efd-927ce550b666';
-}
-
-// 1. GET: Fetch all employees and moderators for current tenant with their biometric mapping & unmapped punches
+/**
+ * GET /api/biometric/users/mapping
+ * Lists employees/moderators, biometric Machine ID mappings, and unmapped hardware punches
+ * strictly inside the authenticated tenant schema.
+ */
 export async function GET(req: NextRequest) {
     try {
-        const tenantId = await resolveTenantId(req);
-
-        // Fetch active profiles (employees, moderators, admins) for this tenant
-        const { data: profiles, error: pErr } = await supabase
-            .from('profiles')
-            .select(`
-                id,
-                full_name,
-                email,
-                role,
-                mobile_no,
-                status,
-                department_id,
-                designation_id,
-                departments (id, name),
-                designations (id, name)
-            `)
-            .eq('tenant_id', tenantId)
-            .neq('status', 'deleted')
-            .order('role', { ascending: true })
-            .order('full_name', { ascending: true });
-
-        if (pErr) {
-            return NextResponse.json({ error: pErr.message }, { status: 500 });
+        const auth = await requireBiometricStaffContext(req);
+        if (!auth.ok) {
+            return NextResponse.json({ error: auth.error }, { status: auth.status });
         }
 
-        const profileIds = (profiles || []).map(p => p.id);
+        const result = await tenantStorage.run(auth.context, async () => {
+            const [staffProfiles, recentLogs] = await Promise.all([
+                db.query.profiles.findMany({
+                    where: and(
+                        inArray(profiles.role, ['employee', 'moderator']),
+                        or(isNull(profiles.status), ne(profiles.status, 'deleted'))
+                    ),
+                    with: {
+                        department: { columns: { name: true } },
+                        designation: { columns: { name: true } },
+                        settings: { columns: { profile_id: true, biometric_device_user_id: true } },
+                    },
+                    orderBy: [asc(profiles.full_name)],
+                }),
+                db.query.biometricRawLogs.findMany({
+                    orderBy: [desc(biometricRawLogs.punch_time)],
+                    limit: 500,
+                    columns: {
+                        biometric_user_id: true,
+                        device_id: true,
+                        punch_time: true,
+                    },
+                }),
+            ]);
 
-        // Fetch employee_settings for these profiles
-        const { data: settings } = await supabase
-            .from('employee_settings')
-            .select('profile_id, biometric_device_user_id')
-            .in('profile_id', profileIds.length > 0 ? profileIds : ['00000000-0000-0000-0000-000000000000']);
+            const users = staffProfiles.map((p: any) => ({
+                id: p.id,
+                fullName: p.full_name || p.email || 'Unnamed Staff',
+                email: p.email || '',
+                role: p.role || 'employee',
+                departmentName: p.department?.name || null,
+                designationName: p.designation?.name || null,
+                biometricDeviceId: p.settings?.biometric_device_user_id?.trim() || null,
+                hasSettings: !!p.settings,
+            }));
 
-        const settingsMap = new Map<string, string>();
-        const usedIds = new Set<string>();
-
-        (settings || []).forEach(s => {
-            if (s.biometric_device_user_id) {
-                const val = String(s.biometric_device_user_id).trim();
-                settingsMap.set(s.profile_id, val);
-                usedIds.add(val);
+            const linkedIds = new Set<string>();
+            let maxNumericId = 0;
+            for (const u of users) {
+                if (u.biometricDeviceId) {
+                    linkedIds.add(u.biometricDeviceId);
+                    const parsed = Number(u.biometricDeviceId);
+                    if (Number.isInteger(parsed) && parsed > maxNumericId) {
+                        maxNumericId = parsed;
+                    }
+                }
             }
+
+            // Aggregate unmapped biometric user IDs in the exact shape expected by BiometricDevicesManager
+            const unmappedMap = new Map<string, { biometricUserId: string; deviceId: string | null; punchTime: string; count: number }>();
+            for (const log of recentLogs) {
+                const rawUserId = log.biometric_user_id?.trim();
+                if (!rawUserId || linkedIds.has(rawUserId)) continue;
+
+                const existing = unmappedMap.get(rawUserId);
+                if (!existing) {
+                    unmappedMap.set(rawUserId, {
+                        biometricUserId: rawUserId,
+                        deviceId: log.device_id || null,
+                        punchTime: log.punch_time.toISOString(),
+                        count: 1,
+                    });
+                } else {
+                    existing.count += 1;
+                }
+            }
+
+            const linkedCount = linkedIds.size;
+            return {
+                users,
+                stats: {
+                    totalUsers: users.length,
+                    linkedCount,
+                    unlinkedCount: users.length - linkedCount,
+                    nextRecommendedId: String(maxNumericId + 1),
+                },
+                unmappedPunches: Array.from(unmappedMap.values()).slice(0, 50),
+            };
         });
-
-        // Compute next recommended numeric ID (1, 2, 3...)
-        let nextId = 1;
-        while (usedIds.has(String(nextId))) {
-            nextId++;
-        }
-
-        const users = (profiles || []).map(p => ({
-            id: p.id,
-            fullName: p.full_name || p.email || 'Unnamed User',
-            email: p.email || '',
-            role: p.role || 'employee',
-            mobileNo: p.mobile_no || '',
-            departmentName: (p.departments as any)?.name || null,
-            designationTitle: (p.designations as any)?.name || null,
-            biometricDeviceId: settingsMap.get(p.id) || null,
-            isLinked: settingsMap.has(p.id)
-        }));
-
-        // Fetch recent unmapped punches from biometric_raw_logs (last 10 unmapped punches)
-        const { data: unmappedLogs } = await supabase
-            .from('biometric_raw_logs')
-            .select('id, biometric_user_id, device_id, punch_time, punch_type')
-            .is('profile_id', null)
-            .order('punch_time', { ascending: false })
-            .limit(10);
 
         return NextResponse.json({
             success: true,
-            users,
-            stats: {
-                totalUsers: users.length,
-                linkedCount: users.filter(u => u.isLinked).length,
-                unlinkedCount: users.filter(u => !u.isLinked).length,
-                nextRecommendedId: String(nextId)
-            },
-            unmappedPunches: (unmappedLogs || []).map(l => ({
-                id: l.id,
-                userId: l.biometric_user_id,
-                deviceId: l.device_id,
-                punchTime: l.punch_time,
-                punchType: l.punch_type === 1 ? 'Out' : 'In'
-            }))
+            ...result,
         });
-    } catch (err: any) {
-        return NextResponse.json({ error: err.message }, { status: 500 });
+    } catch (error: any) {
+        console.error('[BiometricUsersMapping GET] Error:', error);
+        return NextResponse.json({ error: error.message || 'Failed to load biometric user mappings' }, { status: 500 });
     }
 }
 
-// 2. POST: Link / Update Biometric Device User ID for an individual user
+/**
+ * POST /api/biometric/users/mapping
+ * Links or unlinks a single employee/moderator Machine ID inside the current tenant schema.
+ */
 export async function POST(req: NextRequest) {
     try {
-        const tenantId = await resolveTenantId(req);
+        const auth = await requireBiometricStaffContext(req);
+        if (!auth.ok) {
+            return NextResponse.json({ error: auth.error }, { status: auth.status });
+        }
+
         const body = await req.json();
-        const { profileId, biometricDeviceId } = body;
+        const profileId = typeof body.profileId === 'string' ? body.profileId.trim() : '';
+        const biometricDeviceId = typeof body.biometricDeviceId === 'string' && body.biometricDeviceId.trim()
+            ? body.biometricDeviceId.trim()
+            : null;
 
         if (!profileId) {
-            return NextResponse.json({ error: 'Profile ID is required.' }, { status: 400 });
+            return NextResponse.json({ error: 'profileId is required.' }, { status: 400 });
         }
 
-        // Verify profile belongs to this tenant
-        const { data: profile } = await supabase
-            .from('profiles')
-            .select('id, full_name, email, tenant_id')
-            .eq('id', profileId)
-            .eq('tenant_id', tenantId)
-            .maybeSingle();
-
-        if (!profile) {
-            return NextResponse.json({ error: 'User not found in current workspace.' }, { status: 404 });
-        }
-
-        const cleanId = biometricDeviceId ? String(biometricDeviceId).trim() : null;
-
-        // If assigning an ID, ensure uniqueness across users of this tenant
-        if (cleanId) {
-            // Find all profiles in this tenant
-            const { data: tenantProfiles } = await supabase
-                .from('profiles')
-                .select('id, full_name')
-                .eq('tenant_id', tenantId);
-
-            const tenantPIds = (tenantProfiles || []).map(p => p.id);
-
-            const { data: existingMapping } = await supabase
-                .from('employee_settings')
-                .select('profile_id, biometric_device_user_id')
-                .eq('biometric_device_user_id', cleanId)
-                .neq('profile_id', profileId)
-                .in('profile_id', tenantPIds)
-                .maybeSingle();
-
-            if (existingMapping) {
-                const conflictUser = tenantProfiles?.find(p => p.id === existingMapping.profile_id);
-                return NextResponse.json({
-                    error: `Biometric Machine ID "${cleanId}" is already assigned to "${conflictUser?.full_name || 'another user'}". Every user on the biometric machine must have a unique ID.`
-                }, { status: 409 });
+        const outcome = await tenantStorage.run(auth.context, async () => {
+            const targetProfile = await db.query.profiles.findFirst({
+                where: eq(profiles.id, profileId),
+                columns: { id: true },
+            });
+            if (!targetProfile) {
+                return { status: 404 as const, error: 'Staff profile not found in this workspace.' };
             }
-        }
 
-        // Upsert employee_settings record
-        const { error: upsertErr } = await supabase
-            .from('employee_settings')
-            .upsert({
-                profile_id: profileId,
-                biometric_device_user_id: cleanId,
-                updated_at: new Date().toISOString()
-            }, { onConflict: 'profile_id' });
+            if (biometricDeviceId) {
+                const duplicate = await db.query.employeeSettings.findFirst({
+                    where: and(
+                        eq(employeeSettings.biometric_device_user_id, biometricDeviceId),
+                        ne(employeeSettings.profile_id, profileId)
+                    ),
+                    columns: { profile_id: true },
+                });
+                if (duplicate) {
+                    return {
+                        status: 409 as const,
+                        error: `Machine ID #${biometricDeviceId} is already assigned to another staff member in this workspace.`,
+                    };
+                }
+            }
 
-        if (upsertErr) {
-            return NextResponse.json({ error: upsertErr.message }, { status: 500 });
-        }
+            await db.insert(employeeSettings)
+                .values({
+                    profile_id: profileId,
+                    biometric_device_user_id: biometricDeviceId,
+                    updated_at: new Date(),
+                })
+                .onConflictDoUpdate({
+                    target: employeeSettings.profile_id,
+                    set: {
+                        biometric_device_user_id: biometricDeviceId,
+                        updated_at: new Date(),
+                    },
+                });
 
-        // If this user was linked, retroactively link any unmapped raw logs matching this cleanId
-        if (cleanId) {
-            await supabase
-                .from('biometric_raw_logs')
-                .update({ profile_id: profileId })
-                .eq('biometric_user_id', cleanId)
-                .is('profile_id', null);
+            return { status: 200 as const };
+        });
+
+        if (outcome.status !== 200) {
+            return NextResponse.json({ error: outcome.error }, { status: outcome.status });
         }
 
         return NextResponse.json({
             success: true,
-            message: cleanId ? `Linked Biometric ID "${cleanId}" to ${profile.full_name}` : `Unlinked Biometric ID for ${profile.full_name}`
+            message: biometricDeviceId ? `Machine ID #${biometricDeviceId} assigned.` : 'Machine ID cleared.',
         });
-    } catch (err: any) {
-        return NextResponse.json({ error: err.message }, { status: 500 });
+    } catch (error: any) {
+        console.error('[BiometricUsersMapping POST] Error:', error);
+        return NextResponse.json({ error: error.message || 'Failed to update machine mapping' }, { status: 500 });
     }
 }
 
-// 3. PUT: Auto-Assign Sequential Biometric IDs (1, 2, 3...) to all unlinked employees & moderators
+/**
+ * PUT /api/biometric/users/mapping
+ * Auto-assigns sequential numeric biometric IDs to all unlinked employees/moderators in the current tenant.
+ */
 export async function PUT(req: NextRequest) {
     try {
-        const tenantId = await resolveTenantId(req);
-
-        // Fetch all profiles for tenant
-        const { data: profiles } = await supabase
-            .from('profiles')
-            .select('id, full_name, email, role')
-            .eq('tenant_id', tenantId)
-            .neq('status', 'deleted')
-            .order('role', { ascending: true })
-            .order('full_name', { ascending: true });
-
-        if (!profiles || profiles.length === 0) {
-            return NextResponse.json({ success: true, count: 0, message: 'No users found.' });
+        const auth = await requireBiometricStaffContext(req);
+        if (!auth.ok) {
+            return NextResponse.json({ error: auth.error }, { status: auth.status });
         }
 
-        const profileIds = profiles.map(p => p.id);
-
-        const { data: existingSettings } = await supabase
-            .from('employee_settings')
-            .select('profile_id, biometric_device_user_id')
-            .in('profile_id', profileIds);
-
-        const usedIds = new Set<number>();
-        const mappedProfiles = new Set<string>();
-
-        (existingSettings || []).forEach(s => {
-            if (s.biometric_device_user_id) {
-                mappedProfiles.add(s.profile_id);
-                const num = parseInt(String(s.biometric_device_user_id).trim(), 10);
-                if (!isNaN(num)) usedIds.add(num);
-            }
-        });
-
-        const unmappedUsers = profiles.filter(p => !mappedProfiles.has(p.id));
-        if (unmappedUsers.length === 0) {
-            return NextResponse.json({ success: true, count: 0, message: 'All users are already mapped with Biometric IDs!' });
-        }
-
-        let currentId = 1;
-        const updates: Array<{ profile_id: string; biometric_device_user_id: string; updated_at: string }> = [];
-
-        for (const user of unmappedUsers) {
-            while (usedIds.has(currentId)) {
-                currentId++;
-            }
-            updates.push({
-                profile_id: user.id,
-                biometric_device_user_id: String(currentId),
-                updated_at: new Date().toISOString()
+        const assignedCount = await tenantStorage.run(auth.context, async () => {
+            const staffProfiles = await db.query.profiles.findMany({
+                where: and(
+                    inArray(profiles.role, ['employee', 'moderator']),
+                    or(isNull(profiles.status), ne(profiles.status, 'deleted'))
+                ),
+                with: {
+                    settings: { columns: { profile_id: true, biometric_device_user_id: true } },
+                },
+                orderBy: [asc(profiles.full_name)],
             });
-            usedIds.add(currentId);
-            currentId++;
-        }
 
-        // Upsert all updates in batches
-        const { error: upsertErr } = await supabase
-            .from('employee_settings')
-            .upsert(updates, { onConflict: 'profile_id' });
+            const usedIds = new Set<string>();
+            let maxNumericId = 0;
 
-        if (upsertErr) {
-            return NextResponse.json({ error: upsertErr.message }, { status: 500 });
-        }
+            for (const p of staffProfiles as any[]) {
+                const existingId = p.settings?.biometric_device_user_id?.trim();
+                if (existingId) {
+                    usedIds.add(existingId);
+                    const n = Number(existingId);
+                    if (Number.isInteger(n) && n > maxNumericId) {
+                        maxNumericId = n;
+                    }
+                }
+            }
+
+            let nextId = maxNumericId + 1;
+            let count = 0;
+
+            for (const p of staffProfiles as any[]) {
+                const existingId = p.settings?.biometric_device_user_id?.trim();
+                if (existingId) continue;
+
+                while (usedIds.has(String(nextId))) {
+                    nextId += 1;
+                }
+                const assigned = String(nextId);
+                usedIds.add(assigned);
+                nextId += 1;
+
+                await db.insert(employeeSettings)
+                    .values({
+                        profile_id: p.id,
+                        biometric_device_user_id: assigned,
+                        updated_at: new Date(),
+                    })
+                    .onConflictDoUpdate({
+                        target: employeeSettings.profile_id,
+                        set: {
+                            biometric_device_user_id: assigned,
+                            updated_at: new Date(),
+                        },
+                    });
+                count += 1;
+            }
+
+            return count;
+        });
 
         return NextResponse.json({
             success: true,
-            count: updates.length,
-            message: `Successfully auto-assigned Biometric IDs to ${updates.length} users!`
+            assignedCount,
+            message: assignedCount > 0
+                ? `Auto-assigned sequential Machine IDs to ${assignedCount} staff member(s).`
+                : 'All active staff members already have Machine IDs assigned.',
         });
-    } catch (err: any) {
-        return NextResponse.json({ error: err.message }, { status: 500 });
+    } catch (error: any) {
+        console.error('[BiometricUsersMapping PUT] Error:', error);
+        return NextResponse.json({ error: error.message || 'Auto-assign failed' }, { status: 500 });
     }
 }

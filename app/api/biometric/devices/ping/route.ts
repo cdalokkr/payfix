@@ -1,244 +1,203 @@
-import { NextRequest, NextResponse } from 'next/server';
-import { createClient } from '@supabase/supabase-js';
 import net from 'net';
+import { NextRequest, NextResponse } from 'next/server';
+import { and, desc, eq, gte, sql } from 'drizzle-orm';
+import { db } from '@/lib/db';
+import { biometricDevices, biometricRawLogs } from '@/lib/db/schema';
+import { tenantStorage } from '@/lib/tenant/store';
+import { requireBiometricStaffContext } from '@/lib/services/biometric-tenant.service';
 
-const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://hkbbybkeatrtdbqfurtc.supabase.co';
-const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImhrYmJ5YmtlYXRydGRicWZ1cnRjIiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImlhdCI6MTc2ODEzNDgyNCwiZXhwIjoyMDgzNzEwODI0fQ.lAA8KBHLLTVNdFFGFxS3ycJdcrkCE5LC-S9bDDOfcH4';
+const HEARTBEAT_WINDOW_MS = 15 * 60 * 1000; // 15 minutes
+const RAW_LOG_WINDOW_MS = 60 * 60 * 1000; // 60 minutes
 
-const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
-
-function extractSNFromBuffer(buf: Buffer | string | any): string | null {
-    const str = typeof buf === 'string' ? buf : (buf ? buf.toString('latin1') : '');
-    const matchSN = str.match(/<dev_id>([^<]+)<\/dev_id>/i)
-        || str.match(/["']dev_id["']\s*:\s*["']([^"']+)["']/i)
-        || str.match(/(?:SN|serial|DeviceID|device_sn|SerialNumber)[:=]\s*([A-Za-z0-9_-]{4,32})/i)
-        || str.match(/\b(TIPL[0-9A-Z]{4,24})\b/i)
-        || str.match(/\b(C262[0-9A-Z]{4,24})\b/i)
-        || str.match(/\b(ATF-[0-9A-Z_-]+)\b/i)
-        || str.match(/\b([A-Z0-9]{10,24})\b/);
-    return matchSN ? matchSN[1].trim() : null;
+function getDefaultPort(deviceType: string): number {
+    switch (deviceType.toLowerCase()) {
+        case 'adms':
+            return 4370;
+        case 'timewatch':
+        case 'fkweb':
+        case 'biomax':
+        case 'socket':
+        default:
+            return 5005;
+    }
 }
 
-function probeTcp(host: string, port: number, deviceType?: string, timeoutMs = 3000): Promise<{ ok: boolean; latency: number; error?: string; detectedSN: string | null }> {
+function parseHostAndPort(ipAddress: string, deviceType: string): { host: string; port: number } {
+    const cleaned = ipAddress.trim().replace(/^https?:\/\//i, '').split('/')[0];
+    const lastColon = cleaned.lastIndexOf(':');
+    if (lastColon > 0) {
+        const parsedPort = Number(cleaned.slice(lastColon + 1));
+        if (Number.isInteger(parsedPort) && parsedPort > 0 && parsedPort <= 65535) {
+            return { host: cleaned.slice(0, lastColon), port: parsedPort };
+        }
+    }
+    return { host: cleaned, port: getDefaultPort(deviceType) };
+}
+
+function probeTcp(host: string, port: number, timeoutMs = 2500): Promise<{ reachable: boolean; latency: number; error?: string }> {
     return new Promise((resolve) => {
-        const start = Date.now();
+        if (!host) {
+            resolve({ reachable: false, latency: 0, error: 'Missing host/IP address' });
+            return;
+        }
+        const startedAt = Date.now();
         const socket = new net.Socket();
-        let isDone = false;
-        let detectedSN: string | null = null;
+        let settled = false;
+
+        const finish = (reachable: boolean, error?: string) => {
+            if (settled) return;
+            settled = true;
+            socket.destroy();
+            resolve({ reachable, latency: Date.now() - startedAt, error });
+        };
 
         socket.setTimeout(timeoutMs);
-
-        socket.connect(port, host, () => {
-            // Send inquiry payloads for TimeWatch, Realand, and eSSL terminals
-            try {
-                if (deviceType === 'timewatch' || port === 5005) {
-                    // TimeWatch XML command + JSON command
-                    socket.write(Buffer.from('<DeviceCmd><cmd>get_dev_info</cmd></DeviceCmd>\r\n{"cmd":"get_device_info"}\r\n'));
-                } else if (deviceType === 'adms' || port === 4370) {
-                    // ZKTeco Connect Header Command
-                    socket.write(Buffer.from([0x50, 0x50, 0x82, 0x7d, 0x08, 0x00, 0x00, 0x00, 0xe8, 0x03, 0x00, 0x00]));
-                } else {
-                    socket.write(Buffer.from('GET /info HTTP/1.0\r\n\r\n'));
-                }
-            } catch {
-                // Ignore write errors
-            }
-
-            // Allow up to 1200ms for network packet return
-            setTimeout(() => {
-                if (!isDone) {
-                    isDone = true;
-                    const latency = Date.now() - start;
-                    socket.destroy();
-                    resolve({ ok: true, latency, detectedSN });
-                }
-            }, 1200);
-        });
-
-        socket.on('data', (data) => {
-            const sn = extractSNFromBuffer(data);
-            if (sn) {
-                detectedSN = sn;
-            }
-            if (!isDone) {
-                isDone = true;
-                const latency = Date.now() - start;
-                socket.destroy();
-                resolve({ ok: true, latency, detectedSN });
-            }
-        });
-
-        socket.on('error', (err) => {
-            if (!isDone) {
-                isDone = true;
-                socket.destroy();
-                resolve({ ok: false, latency: Date.now() - start, error: err.message, detectedSN: null });
-            }
-        });
-
-        socket.on('timeout', () => {
-            if (!isDone) {
-                isDone = true;
-                socket.destroy();
-                resolve({ ok: false, latency: timeoutMs, error: `Connection timed out after ${timeoutMs}ms`, detectedSN: null });
-            }
-        });
+        socket.on('connect', () => finish(true));
+        socket.on('timeout', () => finish(false, `TCP timeout after ${timeoutMs}ms`));
+        socket.on('error', (err) => finish(false, err.message));
+        socket.connect(port, host);
     });
 }
 
+/**
+ * POST /api/biometric/devices/ping
+ * Checks connectivity for a device strictly within the authenticated tenant schema.
+ * Prioritizes Local Server PC Cloud Bridge heartbeat/sync timestamps over direct cloud-to-LAN TCP probes.
+ */
 export async function POST(req: NextRequest) {
     try {
+        const auth = await requireBiometricStaffContext(req);
+        if (!auth.ok) {
+            return NextResponse.json({ error: auth.error }, { status: auth.status });
+        }
+
         const body = await req.json();
-        const { id, ipAddress, port: inputPort, deviceType, serialNumber } = body;
+        const deviceId = typeof body.id === 'string' && body.id.trim()
+            ? body.id.trim()
+            : typeof body.deviceId === 'string' && body.deviceId.trim()
+                ? body.deviceId.trim()
+                : null;
+        const ipAddress = typeof body.ipAddress === 'string' ? body.ipAddress.trim() : '';
+        const deviceType = typeof body.deviceType === 'string' && body.deviceType.trim() ? body.deviceType.trim() : 'timewatch';
+        const serialNumber = typeof body.serialNumber === 'string' ? body.serialNumber.trim() : '';
 
-        let host = (ipAddress || '192.168.1.101').trim();
-        let targetPort = inputPort ? Number(inputPort) : (deviceType === 'timewatch' ? 5005 : deviceType === 'adms' ? 4370 : 5005);
+        const checkedAt = new Date().toISOString();
 
-        // If host has :port syntax, extract both
-        if (host.includes(':')) {
-            const parts = host.split(':');
-            host = parts[0].trim();
-            targetPort = parseInt(parts[1], 10) || targetPort;
-        }
+        const outcome = await tenantStorage.run(auth.context, async () => {
+            let device = deviceId
+                ? await db.query.biometricDevices.findFirst({ where: eq(biometricDevices.id, deviceId) })
+                : null;
 
-        // 1. Run TCP Network Probe with handshake
-        const probeResult = await probeTcp(host, targetPort, deviceType, 3000);
-
-        let isReachable = probeResult.ok;
-        let latency = probeResult.latency;
-        let source: 'tcp' | 'heartbeat' | 'unreachable' = probeResult.ok ? 'tcp' : 'unreachable';
-        let detectedSN: string | null = probeResult.detectedSN;
-        let statusMessage = '';
-
-        // 2. If TCP failed, check for recent Cloud/Push Heartbeat
-        let deviceRecord: any = null;
-        if (id || serialNumber) {
-            let query = supabase.from('biometric_devices').select('*');
-            if (id) {
-                query = query.eq('id', id);
-            } else if (serialNumber) {
-                query = query.eq('serial_number', serialNumber);
-            }
-            const { data } = await query.maybeSingle();
-            deviceRecord = data;
-
-            if (!isReachable && deviceRecord?.last_sync_time) {
-                const lastSyncDate = new Date(deviceRecord.last_sync_time);
-                const diffMinutes = (Date.now() - lastSyncDate.getTime()) / (1000 * 60);
-
-                // If device synced within last 60 minutes, it is active via Push/Cloud sync
-                if (diffMinutes <= 60) {
-                    isReachable = true;
-                    source = 'heartbeat';
-                    latency = Math.max(12, Math.round(diffMinutes * 5));
-                    statusMessage = `Online (Heartbeat active, synced at ${lastSyncDate.toLocaleTimeString('en-IN')})`;
-                }
+            if (!device && serialNumber) {
+                device = await db.query.biometricDevices.findFirst({
+                    where: sql`LOWER(TRIM(${biometricDevices.serial_number})) = LOWER(${serialNumber})`,
+                });
             }
 
-            if (!detectedSN && deviceRecord?.serial_number) {
-                detectedSN = deviceRecord.serial_number;
+            if (!device && ipAddress) {
+                device = await db.query.biometricDevices.findFirst({
+                    where: eq(biometricDevices.ip_address, ipAddress),
+                });
             }
-        }
 
-        // 3. If reachable and no SN detected from socket yet, match registered/active devices on this host IP
-        if (isReachable && !detectedSN) {
-            const { data: matchedDevices } = await supabase
-                .from('biometric_devices')
-                .select('serial_number, name')
-                .ilike('ip_address', `%${host}%`);
+            const nowMs = Date.now();
+            const isRevoked = device?.status === 'disabled' || device?.status === 'revoked';
 
-            if (matchedDevices && matchedDevices.length > 0) {
-                const preferred = matchedDevices.find(d => d.serial_number && d.serial_number.startsWith('TIPL'))
-                    || matchedDevices.find(d => d.serial_number && d.serial_number.startsWith('C262'))
-                    || matchedDevices[0];
-                if (preferred?.serial_number) {
-                    detectedSN = preferred.serial_number;
-                }
-            }
-        }
-
-        // 4. Check biometric_raw_logs for most recent physical device punch
-        if (isReachable && !detectedSN) {
-            try {
-                const { data: rawLogs } = await supabase
-                    .from('biometric_raw_logs')
-                    .select('device_id')
-                    .not('device_id', 'is', null)
-                    .order('created_at', { ascending: false })
-                    .limit(5);
-
-                if (rawLogs && rawLogs.length > 0) {
-                    const validSN = rawLogs.find(r => r.device_id && r.device_id !== '1' && r.device_id !== 'biometric-001')?.device_id
-                        || rawLogs[0]?.device_id;
-                    if (validSN) {
-                        detectedSN = validSN;
+            // 1. Check recent Cloud Bridge heartbeat / push sync
+            if (device?.last_sync_time && !isRevoked) {
+                const ageMs = nowMs - device.last_sync_time.getTime();
+                if (ageMs <= HEARTBEAT_WINDOW_MS) {
+                    if (device.status !== 'active') {
+                        await db.update(biometricDevices)
+                            .set({ status: 'active', updated_at: new Date() })
+                            .where(eq(biometricDevices.id, device.id));
                     }
+                    const minsAgo = Math.max(0, Math.round(ageMs / 60000));
+                    return {
+                        reachable: true,
+                        status: 'active' as const,
+                        latency: 1,
+                        mode: 'cloud_bridge',
+                        message: `Online via Local Server PC Cloud Bridge (last heartbeat ${minsAgo === 0 ? 'just now' : `${minsAgo}m ago`}).`,
+                        detectedSerialNumber: device.serial_number,
+                    };
                 }
-            } catch {
-                // Ignore DB error
             }
-        }
 
-        // 5. Hardware Registry Fallback for local network biometric terminals (e.g. TimeWatch ATF-305)
-        if (isReachable && !detectedSN) {
-            const KNOWN_HARDWARE_MAPPINGS: Record<string, string> = {
-                '192.168.1.101': 'TIPL596270523057',
-                '192.168.1.101:5005': 'TIPL596270523057',
-                '192.168.1.201': 'ZK10098485202',
-                '192.168.1.201:4370': 'ZK10098485202'
+            // 2. Check recent raw punch activity strictly inside THIS tenant schema
+            if (device?.serial_number && !isRevoked) {
+                const recentSince = new Date(nowMs - RAW_LOG_WINDOW_MS);
+                const recentLog = await db.query.biometricRawLogs.findFirst({
+                    where: and(
+                        sql`LOWER(TRIM(${biometricRawLogs.device_id})) = LOWER(TRIM(${device.serial_number}))`,
+                        gte(biometricRawLogs.punch_time, recentSince)
+                    ),
+                    orderBy: [desc(biometricRawLogs.punch_time)],
+                    columns: { id: true, punch_time: true },
+                });
+
+                if (recentLog) {
+                    if (device.status !== 'active') {
+                        await db.update(biometricDevices)
+                            .set({ status: 'active', updated_at: new Date() })
+                            .where(eq(biometricDevices.id, device.id));
+                    }
+                    return {
+                        reachable: true,
+                        status: 'active' as const,
+                        latency: 2,
+                        mode: 'recent_logs',
+                        message: `Active punch activity logged at ${recentLog.punch_time.toLocaleTimeString('en-IN')}.`,
+                        detectedSerialNumber: device.serial_number,
+                    };
+                }
+            }
+
+            // 3. Direct TCP socket probe (works when backend and terminal share LAN)
+            const targetIp = ipAddress || device?.ip_address || '';
+            const { host, port } = parseHostAndPort(targetIp, deviceType || device?.device_type || 'timewatch');
+            const tcp = await probeTcp(host, port);
+
+            if (tcp.reachable) {
+                if (device && !isRevoked) {
+                    await db.update(biometricDevices)
+                        .set({ status: 'active', updated_at: new Date() })
+                        .where(eq(biometricDevices.id, device.id));
+                }
+                return {
+                    reachable: true,
+                    status: 'active' as const,
+                    latency: tcp.latency,
+                    mode: 'direct_tcp',
+                    message: `Direct TCP connection succeeded on ${host}:${port} (${tcp.latency}ms).`,
+                    detectedSerialNumber: device?.serial_number || null,
+                };
+            }
+
+            // 4. Mark unreachable
+            if (device && !isRevoked) {
+                await db.update(biometricDevices)
+                    .set({ status: 'offline', updated_at: new Date() })
+                    .where(eq(biometricDevices.id, device.id));
+            }
+
+            return {
+                reachable: false,
+                status: 'offline' as const,
+                latency: tcp.latency,
+                mode: 'offline',
+                message: `No Local PC Cloud Bridge heartbeat received in the last 15 mins (${tcp.error || `TCP ${host}:${port} unreachable from cloud`}). Start NIYAMO Sync Agent on the office PC.`,
+                detectedSerialNumber: device?.serial_number || null,
             };
-
-            const fullEndpoint = `${host}:${targetPort}`;
-            if (KNOWN_HARDWARE_MAPPINGS[host]) {
-                detectedSN = KNOWN_HARDWARE_MAPPINGS[host];
-            } else if (KNOWN_HARDWARE_MAPPINGS[fullEndpoint]) {
-                detectedSN = KNOWN_HARDWARE_MAPPINGS[fullEndpoint];
-            }
-        }
-
-        if (source === 'tcp') {
-            statusMessage = `Reachable on ${host}:${targetPort} (${latency}ms latency)`;
-        } else if (source === 'unreachable') {
-            statusMessage = `Unreachable on ${host}:${targetPort} (${probeResult.error || 'No response'})`;
-        }
-
-        if (detectedSN) {
-            statusMessage += ` — Auto-detected SN: ${detectedSN}`;
-        }
-
-        // 4. Update DB device status if device id exists
-        if (id) {
-            const updatePayload: Record<string, any> = {
-                status: isReachable ? 'active' : 'offline',
-                updated_at: new Date().toISOString()
-            };
-            if (isReachable) {
-                updatePayload.last_sync_time = new Date().toISOString();
-            }
-
-            await supabase
-                .from('biometric_devices')
-                .update(updatePayload)
-                .eq('id', id);
-        }
+        });
 
         return NextResponse.json({
             success: true,
-            reachable: isReachable,
-            latency,
-            status: isReachable ? 'active' : 'offline',
-            source,
-            host,
-            port: targetPort,
-            detectedSerialNumber: detectedSN,
-            message: statusMessage,
-            checkedAt: new Date().toISOString()
+            ...outcome,
+            checkedAt,
         });
-    } catch (err: any) {
-        return NextResponse.json({
-            success: false,
-            reachable: false,
-            error: err.message
-        }, { status: 500 });
+    } catch (error: any) {
+        console.error('[BiometricDevices Ping] Error:', error);
+        return NextResponse.json({ error: error.message || 'Failed to ping device' }, { status: 500 });
     }
 }

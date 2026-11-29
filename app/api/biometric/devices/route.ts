@@ -1,297 +1,280 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createClient } from '@supabase/supabase-js';
-import { resolveTrustedTenantFromRequest } from '@/lib/tenant/trusted-context';
+import { asc, desc, eq } from 'drizzle-orm';
+import { db } from '@/lib/db';
+import { biometricDevices, officeLocations } from '@/lib/db/schema';
+import { tenantStorage } from '@/lib/tenant/store';
+import {
+    findSerialOwnerAcrossTenants,
+    requireBiometricStaffContext,
+} from '@/lib/services/biometric-tenant.service';
 
-const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://hkbbybkeatrtdbqfurtc.supabase.co';
-const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImhrYmJ5YmtlYXRydGRicWZ1cnRjIiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImlhdCI6MTc2ODEzNDgyNCwiZXhwIjoyMDgzNzEwODI0fQ.lAA8KBHLLTVNdFFGFxS3ycJdcrkCE5LC-S9bDDOfcH4';
-
-const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
-
-interface ResolvedTenant {
-    id: string;
-    slug: string;
-    company_name: string;
-    biometric_api_key: string;
-}
-
-async function resolveCurrentTenant(req: NextRequest): Promise<ResolvedTenant> {
-    try {
-        const trusted = await resolveTrustedTenantFromRequest(req);
-        if (trusted?.tenantId) {
-            const { data: tenantRow } = await supabase
-                .from('tenants')
-                .select('id, slug, company_name, biometric_api_key')
-                .eq('id', trusted.tenantId)
-                .maybeSingle();
-
-            if (tenantRow) {
-                return {
-                    id: tenantRow.id,
-                    slug: tenantRow.slug,
-                    company_name: tenantRow.company_name,
-                    biometric_api_key: tenantRow.biometric_api_key || `bfx_${tenantRow.slug}_key`
-                };
-            }
-        }
-    } catch {
-        // Fall through
-    }
-
-    // Check forwarded headers
-    const headerTenantId = req.headers.get('x-tenant-id');
-    if (headerTenantId) {
-        const { data: tenant } = await supabase
-            .from('tenants')
-            .select('id, slug, company_name, biometric_api_key')
-            .eq('id', headerTenantId)
-            .maybeSingle();
-        if (tenant) {
-            return {
-                id: tenant.id,
-                slug: tenant.slug,
-                company_name: tenant.company_name,
-                biometric_api_key: tenant.biometric_api_key || `bfx_${tenant.slug}_key`
-            };
-        }
-    }
-
-    // Fallback to Primary Tenant
-    const { data: primaryTenant } = await supabase
-        .from('tenants')
-        .select('id, slug, company_name, biometric_api_key')
-        .eq('slug', 'primary')
-        .maybeSingle();
-
+function formatDeviceRecord(
+    d: {
+        id: string;
+        name: string;
+        serial_number: string;
+        location_id: string | null;
+        location: string | null;
+        ip_address: string | null;
+        device_type: string | null;
+        status: string | null;
+        last_sync_time: Date | null;
+        api_key: string | null;
+    },
+    locationMap: Map<string, string>
+) {
     return {
-        id: primaryTenant?.id || 'c3e28d92-e3ea-4fe0-8efd-927ce550b666',
-        slug: primaryTenant?.slug || 'primary',
-        company_name: primaryTenant?.company_name || 'NIYAMO Corporate',
-        biometric_api_key: primaryTenant?.biometric_api_key || 'bfx_live_timewatch_primary_2026'
+        id: d.id,
+        name: d.name,
+        serialNumber: d.serial_number,
+        locationId: d.location_id,
+        locationName: (d.location_id ? locationMap.get(d.location_id) : null) || d.location || null,
+        ipAddress: d.ip_address || '',
+        deviceType: d.device_type || 'timewatch',
+        status: (d.status === 'offline' ? 'offline' : 'active') as 'active' | 'offline',
+        lastSyncTime: d.last_sync_time ? d.last_sync_time.toLocaleString('en-IN') : 'Never',
+        lastSyncDate: d.last_sync_time ? d.last_sync_time.toISOString() : null,
+        apiKey: d.api_key || undefined,
     };
 }
 
+/**
+ * GET /api/biometric/devices
+ * Returns biometric terminals and office locations strictly for the authenticated tenant workspace.
+ */
 export async function GET(req: NextRequest) {
     try {
-        const tenant = await resolveCurrentTenant(req);
-
-        const [{ data: devices, error: dErr }, { data: locations }] = await Promise.all([
-            supabase
-                .from('biometric_devices')
-                .select('*, office_locations(id, name)')
-                .eq('tenant_id', tenant.id)
-                .order('created_at', { ascending: false }),
-            supabase
-                .from('office_locations')
-                .select('id, name')
-                .order('name', { ascending: true })
-        ]);
-
-        if (dErr) {
-            return NextResponse.json({ error: dErr.message }, { status: 500 });
+        const auth = await requireBiometricStaffContext(req);
+        if (!auth.ok) {
+            return NextResponse.json({ error: auth.error }, { status: auth.status });
         }
+
+        const data = await tenantStorage.run(auth.context, async () => {
+            const [devices, locations] = await Promise.all([
+                db.query.biometricDevices.findMany({
+                    orderBy: [desc(biometricDevices.created_at)],
+                }),
+                db.query.officeLocations.findMany({
+                    orderBy: [asc(officeLocations.name)],
+                    columns: { id: true, name: true },
+                }),
+            ]);
+
+            const locationMap = new Map<string, string>(
+                locations.map((loc: { id: string; name: string }) => [loc.id, loc.name])
+            );
+            return {
+                devices: devices.map((d: any) => formatDeviceRecord(d, locationMap)),
+                locations,
+            };
+        });
 
         return NextResponse.json({
-            devices: (devices || []).map(d => ({
-                id: d.id,
-                name: d.name,
-                serialNumber: d.serial_number,
-                ipAddress: d.ip_address || '192.168.1.101',
-                deviceType: d.device_type,
-                status: d.status,
-                locationId: d.location_id || null,
-                locationName: (d.office_locations as any)?.name || d.location || null,
-                lastSyncTime: d.last_sync_time ? new Date(d.last_sync_time).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : 'Connected',
-                lastSyncDate: d.last_sync_time ? new Date(d.last_sync_time).toISOString() : null,
-                apiKey: d.api_key
-            })),
-            locations: (locations || []).map(l => ({ id: l.id, name: l.name })),
-            apiKey: tenant.biometric_api_key,
-            tenantName: tenant.company_name
+            success: true,
+            devices: data.devices,
+            locations: data.locations,
+            apiKey: auth.tenantRecord.biometric_api_key,
+            tenantName: auth.tenantRecord.company_name,
+            tenantSlug: auth.tenantRecord.slug,
         });
-    } catch (err: any) {
-        return NextResponse.json({ error: err.message }, { status: 500 });
+    } catch (error: any) {
+        console.error('[BiometricDevices GET] Error:', error);
+        return NextResponse.json({ error: error.message || 'Failed to fetch devices' }, { status: 500 });
     }
 }
 
+/**
+ * POST /api/biometric/devices
+ * Registers a physical biometric device in the current tenant schema with global 1:1 serial exclusivity.
+ */
 export async function POST(req: NextRequest) {
     try {
-        const tenant = await resolveCurrentTenant(req);
+        const auth = await requireBiometricStaffContext(req);
+        if (!auth.ok) {
+            return NextResponse.json({ error: auth.error }, { status: auth.status });
+        }
+
         const body = await req.json();
-        const { name, serialNumber, deviceType, ipAddress, locationId, locationName } = body;
+        const name = typeof body.name === 'string' ? body.name.trim() : '';
+        const serialNumber = typeof body.serialNumber === 'string' ? body.serialNumber.trim() : '';
+        const locationId = typeof body.locationId === 'string' && body.locationId.trim() ? body.locationId.trim() : null;
+        const ipAddress = typeof body.ipAddress === 'string' ? body.ipAddress.trim() : '';
+        const deviceType = typeof body.deviceType === 'string' && body.deviceType.trim() ? body.deviceType.trim() : 'timewatch';
 
         if (!name || !serialNumber) {
-            return NextResponse.json({ error: 'Name and Serial Number are required' }, { status: 400 });
+            return NextResponse.json({ error: 'Device Name and Serial Number are required.' }, { status: 400 });
         }
 
-        const trimmedSN = serialNumber.trim();
+        // Enforce strict 1:1 physical machine -> single tenant exclusivity across ALL tenants
+        const existingOwner = await findSerialOwnerAcrossTenants(serialNumber);
+        if (existingOwner) {
+            const msg = existingOwner.tenantId === auth.tenantRecord.id
+                ? `A device with serial number "${serialNumber}" is already registered in this workspace ("${existingOwner.deviceName}").`
+                : `Physical terminal "${serialNumber}" is already linked to another tenant workspace (${existingOwner.companyName}). Remove it from that workspace before linking here.`;
+            return NextResponse.json({ error: msg }, { status: 409 });
+        }
 
-        // 1. Enforce Cross-Tenant Device Exclusivity: Check if Serial Number exists globally
-        const { data: existingDevice } = await supabase
-            .from('biometric_devices')
-            .select('id, name, serial_number, tenant_id')
-            .ilike('serial_number', trimmedSN)
-            .maybeSingle();
-
-        if (existingDevice) {
-            if (existingDevice.tenant_id === tenant.id) {
-                return NextResponse.json({
-                    error: `Device with Serial Number "${trimmedSN}" is already registered in your workspace as "${existingDevice.name}".`
-                }, { status: 409 });
-            } else {
-                return NextResponse.json({
-                    error: `This biometric machine (SN: "${trimmedSN}") is already registered under another workspace. A physical biometric machine can only belong to one organization.`
-                }, { status: 403 });
+        const inserted = await tenantStorage.run(auth.context, async () => {
+            let resolvedLocationName = typeof body.locationName === 'string' && body.locationName.trim() ? body.locationName.trim() : null;
+            if (locationId) {
+                const loc = await db.query.officeLocations.findFirst({
+                    where: eq(officeLocations.id, locationId),
+                    columns: { id: true, name: true },
+                });
+                if (loc) resolvedLocationName = loc.name;
             }
-        }
 
-        const { data, error } = await supabase
-            .from('biometric_devices')
-            .insert({
-                tenant_id: tenant.id,
-                name: name.trim(),
-                serial_number: trimmedSN,
-                device_type: deviceType || 'timewatch',
-                ip_address: (ipAddress || '192.168.1.101').trim(),
-                location_id: locationId || null,
-                location: locationName || null,
+            const [created] = await db.insert(biometricDevices).values({
+                tenant_id: auth.tenantRecord.id,
+                name,
+                serial_number: serialNumber,
+                location_id: locationId,
+                location: resolvedLocationName,
+                ip_address: ipAddress || null,
+                device_type: deviceType,
+                api_key: auth.tenantRecord.biometric_api_key,
                 status: 'active',
-                api_key: tenant.biometric_api_key
-            })
-            .select('*, office_locations(id, name)')
-            .single();
+            }).returning();
 
-        if (error) {
-            if (error.code === '23505') {
-                return NextResponse.json({ error: `Device with serial number "${trimmedSN}" already exists.` }, { status: 409 });
+            const locMap = new Map<string, string>();
+            if (created.location_id && resolvedLocationName) {
+                locMap.set(created.location_id, resolvedLocationName);
             }
-            return NextResponse.json({ error: error.message }, { status: 500 });
-        }
+            return formatDeviceRecord(created, locMap);
+        });
 
-        return NextResponse.json({ success: true, device: data });
-    } catch (err: any) {
-        return NextResponse.json({ error: err.message }, { status: 500 });
+        return NextResponse.json({ success: true, device: inserted }, { status: 201 });
+    } catch (error: any) {
+        console.error('[BiometricDevices POST] Error:', error);
+        return NextResponse.json({ error: error.message || 'Failed to register device' }, { status: 500 });
     }
 }
 
+/**
+ * PUT /api/biometric/devices
+ * Updates an existing biometric terminal inside the authenticated tenant workspace.
+ */
 export async function PUT(req: NextRequest) {
     try {
-        const tenant = await resolveCurrentTenant(req);
+        const auth = await requireBiometricStaffContext(req);
+        if (!auth.ok) {
+            return NextResponse.json({ error: auth.error }, { status: auth.status });
+        }
+
         const body = await req.json();
-        const { id, name, serialNumber, deviceType, ipAddress, locationId, locationName, status } = body;
+        const id = typeof body.id === 'string' ? body.id.trim() : '';
+        const name = typeof body.name === 'string' ? body.name.trim() : '';
+        const serialNumber = typeof body.serialNumber === 'string' ? body.serialNumber.trim() : '';
+        const locationId = typeof body.locationId === 'string' && body.locationId.trim() ? body.locationId.trim() : null;
+        const ipAddress = typeof body.ipAddress === 'string' ? body.ipAddress.trim() : '';
+        const deviceType = typeof body.deviceType === 'string' && body.deviceType.trim() ? body.deviceType.trim() : 'timewatch';
+        const status = body.status === 'offline' ? 'offline' : 'active';
 
-        if (!id) {
-            return NextResponse.json({ error: 'Device ID is required for editing' }, { status: 400 });
-        }
-        if (!name || !serialNumber) {
-            return NextResponse.json({ error: 'Name and Serial Number are required' }, { status: 400 });
-        }
-
-        const trimmedSN = serialNumber.trim();
-
-        // 1. Verify target device belongs to current tenant
-        const { data: targetDevice } = await supabase
-            .from('biometric_devices')
-            .select('id, tenant_id')
-            .eq('id', id)
-            .maybeSingle();
-
-        if (!targetDevice || targetDevice.tenant_id !== tenant.id) {
-            return NextResponse.json({ error: 'Device not found in current workspace.' }, { status: 404 });
+        if (!id || !name || !serialNumber) {
+            return NextResponse.json({ error: 'Device ID, Name, and Serial Number are required.' }, { status: 400 });
         }
 
-        // 2. Cross-tenant check for updated Serial Number
-        const { data: otherWithSN } = await supabase
-            .from('biometric_devices')
-            .select('id, name, tenant_id')
-            .ilike('serial_number', trimmedSN)
-            .neq('id', id)
-            .maybeSingle();
+        const existingDevice = await tenantStorage.run(auth.context, async () => {
+            return db.query.biometricDevices.findFirst({
+                where: eq(biometricDevices.id, id),
+                columns: { id: true },
+            });
+        });
 
-        if (otherWithSN) {
-            if (otherWithSN.tenant_id === tenant.id) {
-                return NextResponse.json({ error: `Serial Number "${trimmedSN}" is already registered to "${otherWithSN.name}".` }, { status: 409 });
-            } else {
-                return NextResponse.json({ error: `This biometric machine (SN: "${trimmedSN}") is already registered under another workspace.` }, { status: 403 });
+        if (!existingDevice) {
+            return NextResponse.json({ error: 'Device not found in this workspace.' }, { status: 404 });
+        }
+
+        const conflictingOwner = await findSerialOwnerAcrossTenants(serialNumber, {
+            tenantId: auth.tenantRecord.id,
+            deviceId: id,
+        });
+        if (conflictingOwner) {
+            const msg = conflictingOwner.tenantId === auth.tenantRecord.id
+                ? `Serial number "${serialNumber}" is already used by "${conflictingOwner.deviceName}" in this workspace.`
+                : `Physical terminal "${serialNumber}" is already linked to another tenant workspace (${conflictingOwner.companyName}).`;
+            return NextResponse.json({ error: msg }, { status: 409 });
+        }
+
+        const updated = await tenantStorage.run(auth.context, async () => {
+            let resolvedLocationName = typeof body.locationName === 'string' && body.locationName.trim() ? body.locationName.trim() : null;
+            if (locationId) {
+                const loc = await db.query.officeLocations.findFirst({
+                    where: eq(officeLocations.id, locationId),
+                    columns: { id: true, name: true },
+                });
+                if (loc) resolvedLocationName = loc.name;
             }
-        }
 
-        const updatePayload: Record<string, any> = {
-            name: name.trim(),
-            serial_number: trimmedSN,
-            device_type: deviceType || 'timewatch',
-            ip_address: (ipAddress || '192.168.1.101').trim(),
-            location_id: locationId || null,
-            location: locationName || null,
-            updated_at: new Date().toISOString()
-        };
+            const [row] = await db.update(biometricDevices)
+                .set({
+                    name,
+                    serial_number: serialNumber,
+                    location_id: locationId,
+                    location: resolvedLocationName,
+                    ip_address: ipAddress || null,
+                    device_type: deviceType,
+                    status,
+                    updated_at: new Date(),
+                })
+                .where(eq(biometricDevices.id, id))
+                .returning();
 
-        if (status) {
-            updatePayload.status = status;
-        }
-
-        const { data, error } = await supabase
-            .from('biometric_devices')
-            .update(updatePayload)
-            .eq('id', id)
-            .eq('tenant_id', tenant.id)
-            .select('*, office_locations(id, name)')
-            .single();
-
-        if (error) {
-            if (error.code === '23505') {
-                return NextResponse.json({ error: `Device with serial number "${trimmedSN}" already exists.` }, { status: 409 });
+            const locMap = new Map<string, string>();
+            if (row.location_id && resolvedLocationName) {
+                locMap.set(row.location_id, resolvedLocationName);
             }
-            return NextResponse.json({ error: error.message }, { status: 500 });
-        }
+            return formatDeviceRecord(row, locMap);
+        });
 
-        return NextResponse.json({ success: true, device: data });
-    } catch (err: any) {
-        return NextResponse.json({ error: err.message }, { status: 500 });
+        return NextResponse.json({ success: true, device: updated });
+    } catch (error: any) {
+        console.error('[BiometricDevices PUT] Error:', error);
+        return NextResponse.json({ error: error.message || 'Failed to update device' }, { status: 500 });
     }
 }
 
+export const PATCH = PUT;
+
+/**
+ * DELETE /api/biometric/devices
+ * Deletes a biometric terminal from the authenticated tenant workspace.
+ */
 export async function DELETE(req: NextRequest) {
     try {
-        const tenant = await resolveCurrentTenant(req);
-        const { searchParams } = new URL(req.url);
-        let id = searchParams.get('id');
+        const auth = await requireBiometricStaffContext(req);
+        if (!auth.ok) {
+            return NextResponse.json({ error: auth.error }, { status: auth.status });
+        }
 
+        let id = req.nextUrl.searchParams.get('id')?.trim() || '';
         if (!id) {
             try {
                 const body = await req.json();
-                id = body.id;
+                id = typeof body.id === 'string' ? body.id.trim() : '';
             } catch {
-                // Ignore json parse error if empty
+                // Ignore empty body
             }
         }
 
-        if (!id || typeof id !== 'string' || id.trim().length < 5) {
-            return NextResponse.json({ error: 'Valid Device ID is required for deletion' }, { status: 400 });
+        if (!id) {
+            return NextResponse.json({ error: 'Device ID is required.' }, { status: 400 });
         }
 
-        // Verify device belongs to this tenant
-        const { data: targetDevice } = await supabase
-            .from('biometric_devices')
-            .select('id, tenant_id')
-            .eq('id', id)
-            .maybeSingle();
+        const deleted = await tenantStorage.run(auth.context, async () => {
+            const rows = await db.delete(biometricDevices)
+                .where(eq(biometricDevices.id, id))
+                .returning({ id: biometricDevices.id });
+            return rows[0] || null;
+        });
 
-        if (!targetDevice || targetDevice.tenant_id !== tenant.id) {
-            return NextResponse.json({ error: 'Device not found in current workspace.' }, { status: 404 });
+        if (!deleted) {
+            return NextResponse.json({ error: 'Device not found in this workspace.' }, { status: 404 });
         }
 
-        const { error } = await supabase
-            .from('biometric_devices')
-            .delete()
-            .eq('id', id)
-            .eq('tenant_id', tenant.id);
-
-        if (error) {
-            return NextResponse.json({ error: error.message }, { status: 500 });
-        }
-
-        return NextResponse.json({ success: true, message: 'Device deleted successfully' });
-    } catch (err: any) {
-        return NextResponse.json({ error: err.message }, { status: 500 });
+        return NextResponse.json({ success: true });
+    } catch (error: any) {
+        console.error('[BiometricDevices DELETE] Error:', error);
+        return NextResponse.json({ error: error.message || 'Failed to delete device' }, { status: 500 });
     }
 }
