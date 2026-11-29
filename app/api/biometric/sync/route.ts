@@ -3,10 +3,12 @@ import { db } from '@/lib/db';
 import { masterDb } from '@/lib/db/master-connection';
 import { tenants } from '@/lib/db/master-schema';
 import { tenantStorage } from '@/lib/tenant/store';
+import { tenantMetadataToTrustedContext } from '@/lib/tenant/trusted-context';
+import type { TenantMetadata } from '@/lib/tenant/resolver';
 import { employeeSettings, biometricDevices, biometricRawLogs, attendanceSessions } from '@/lib/db/schema';
 import { AttendanceService } from '@/lib/services/attendance.service';
 import { formatDateIST, parseBiometricTimestamp } from '@/lib/utils/date-utils';
-import { eq, and, desc } from 'drizzle-orm';
+import { eq, and, desc, sql } from 'drizzle-orm';
 
 interface PunchLog {
     userId: string;
@@ -17,6 +19,7 @@ interface PunchLog {
 interface SyncPayload {
     deviceId: string;
     logs: PunchLog[];
+    heartbeat?: boolean;
 }
 
 interface ClockDriftEvaluation {
@@ -118,28 +121,25 @@ export async function POST(req: NextRequest) {
 
         // 2. Parse & Validate Payload
         const body: SyncPayload = await req.json();
-        if (!body.deviceId || typeof body.deviceId !== 'string' || !Array.isArray(body.logs)) {
+        const cleanDeviceId = typeof body.deviceId === 'string' ? body.deviceId.trim() : '';
+        if (!cleanDeviceId || !Array.isArray(body.logs)) {
             return NextResponse.json({ error: 'Invalid payload format' }, { status: 400 });
         }
 
-        if (body.logs.length > MAX_SYNC_BATCH_SIZE) {
+        const isHeartbeat = body.heartbeat === true && body.logs.length === 0;
+        if (!isHeartbeat && body.logs.length > MAX_SYNC_BATCH_SIZE) {
             return NextResponse.json(
                 { error: `Batch exceeds maximum of ${MAX_SYNC_BATCH_SIZE} logs per request.` },
                 { status: 413 }
             );
         }
 
-        const tenantContext = {
-            tenantId: tenant.id,
-            slug: tenant.slug,
-            databaseUrl: tenant.database_url || null,
-            tenantSchema: tenant.tenant_schema || null,
-            brandName: tenant.company_name,
-            licenseExpiresAt: tenant.license_expires_at ? new Date(tenant.license_expires_at).toISOString() : null,
-            trusted: false, // Never bypass subscription checks
-        };
+        const tenantContext = tenantMetadataToTrustedContext(tenant as unknown as TenantMetadata);
+        if (!tenantContext) {
+            return NextResponse.json({ error: 'Workspace is suspended, expired, or misconfigured for sync.' }, { status: 403 });
+        }
 
-        // 3. Process logs chronologically inside the resolved tenant context
+        // 3. Process heartbeat or chronological logs strictly inside the resolved tenant context
         return await tenantStorage.run(tenantContext, async () => {
             let processedCount = 0;
             let errorCount = 0;
@@ -147,20 +147,39 @@ export async function POST(req: NextRequest) {
             const serverNow = new Date();
 
             const device = await db.query.biometricDevices.findFirst({
-                where: eq(biometricDevices.serial_number, body.deviceId),
+                where: sql`LOWER(TRIM(${biometricDevices.serial_number})) = LOWER(${cleanDeviceId})`,
             });
 
             if (!device) {
                 return NextResponse.json({ error: 'Unregistered device for workspace.' }, { status: 403 });
             }
 
-            if (device.status && device.status !== 'active') {
-                return NextResponse.json({ error: 'Unregistered or inactive device for workspace.' }, { status: 403 });
+            if (device.status === 'disabled' || device.status === 'revoked') {
+                return NextResponse.json({ error: 'Device has been disabled or revoked for this workspace.' }, { status: 403 });
             }
 
             await db.update(biometricDevices)
-                .set({ last_sync_time: serverNow, updated_at: serverNow })
+                .set({
+                    last_sync_time: serverNow,
+                    status: 'active',
+                    updated_at: serverNow,
+                })
                 .where(eq(biometricDevices.id, device.id));
+
+            if (isHeartbeat) {
+                return NextResponse.json({
+                    success: true,
+                    heartbeat: true,
+                    tenantSlug: tenant.slug,
+                    companyName: tenant.company_name,
+                    deviceName: device.name,
+                    deviceSerial: device.serial_number,
+                    serverTime: serverNow.toISOString(),
+                    processedCount: 0,
+                    errorCount: 0,
+                    driftFlaggedCount: 0,
+                });
+            }
 
             const locationId = device.location_id || null;
 

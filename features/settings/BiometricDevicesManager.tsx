@@ -58,9 +58,11 @@ import {
     FileSpreadsheet,
     Hash,
     Filter,
+    FileText,
     X,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { downloadBiometricSetupPdf } from '@/lib/utils/biometric-setup-pdf';
 
 interface BiometricDevice {
     id: string;
@@ -126,10 +128,12 @@ export function BiometricDevicesManager() {
     const [devices, setDevices] = useState<BiometricDevice[]>([]);
     const [locations, setLocations] = useState<LocationOption[]>([]);
     const [isLoading, setIsLoading] = useState<boolean>(true);
-    const [apiKey, setApiKey] = useState<string>('bfx_live_timewatch_primary_2026');
-    const [tenantName, setTenantName] = useState<string>('NIYAMO Corporate');
+    const [apiKey, setApiKey] = useState<string>('');
+    const [tenantName, setTenantName] = useState<string>('NIYAMO Workspace');
+    const [tenantSlug, setTenantSlug] = useState<string>('');
     const [copiedUrl, setCopiedUrl] = useState<boolean>(false);
     const [copiedKey, setCopiedKey] = useState<boolean>(false);
+    const [isDownloadingPdf, setIsDownloadingPdf] = useState<boolean>(false);
     const [pushServerUrl, setPushServerUrl] = useState<string>('');
 
     // Ping State
@@ -209,6 +213,7 @@ export function BiometricDevicesManager() {
                 }
                 if (data.apiKey) setApiKey(data.apiKey);
                 if (data.tenantName) setTenantName(data.tenantName);
+                if (data.tenantSlug) setTenantSlug(data.tenantSlug);
             }
         } catch (e) {
             console.error('Error loading devices:', e);
@@ -355,10 +360,62 @@ export function BiometricDevicesManager() {
     };
 
     const handleCopyKey = () => {
+        if (!apiKey) return;
         navigator.clipboard.writeText(apiKey);
         setCopiedKey(true);
         toast.success('Biometric API Key copied to clipboard!');
         setTimeout(() => setCopiedKey(false), 2000);
+    };
+
+    const handleDownloadConfigEnv = () => {
+        if (!apiKey) {
+            toast.error('Workspace API Key is not loaded yet.');
+            return;
+        }
+        const primaryDevice = devices[0];
+        const envText = [
+            `# NIYAMO Local PC Cloud Bridge Config (${tenantName}${tenantSlug ? ` / ${tenantSlug}` : ''})`,
+            `# Place this file inside sync-agent\\config.env before running OneClick-Setup-NIYAMO-Sync.bat`,
+            `CLOUD_API_URL=${pushServerUrl || 'https://niyamo.auravics.com/api/biometric/sync'}`,
+            `BIOMETRIC_API_KEY=${apiKey}`,
+            `DEVICE_SERIAL=${primaryDevice?.serialNumber || ''}`,
+            `LISTENER_PORT=5005`,
+            '',
+        ].join('\r\n');
+
+        const blob = new Blob([envText], { type: 'text/plain;charset=utf-8' });
+        const url = window.URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'config.env';
+        document.body.appendChild(a);
+        a.click();
+        window.URL.revokeObjectURL(url);
+        document.body.removeChild(a);
+        toast.success('Downloaded pre-filled config.env for this workspace!');
+    };
+
+    const handleDownloadPdfGuide = async () => {
+        setIsDownloadingPdf(true);
+        try {
+            const primaryDevice = devices[0];
+            await downloadBiometricSetupPdf({
+                tenantName,
+                tenantSlug,
+                pushServerUrl: pushServerUrl || 'https://niyamo.auravics.com/api/biometric/sync',
+                apiKey,
+                deviceSerial: primaryDevice?.serialNumber,
+                deviceName: primaryDevice?.name,
+                serverLanIp: '192.168.1.25',
+                serverPort: 5005,
+            });
+            toast.success('Downloaded NIYAMO Biometric Setup & Troubleshooting Guide (PDF)!');
+        } catch (err: any) {
+            console.error('Error generating biometric setup PDF:', err);
+            toast.error(err?.message || 'Failed to generate setup guide PDF');
+        } finally {
+            setIsDownloadingPdf(false);
+        }
     };
 
     const handleCopySN = (sn: string) => {
@@ -712,10 +769,11 @@ export function BiometricDevicesManager() {
                             </label>
                             <div className="flex items-center gap-2">
                                 <code className="flex-1 p-2.5 rounded-lg bg-card text-amber-700 dark:text-amber-400 font-mono text-xs overflow-x-auto border border-border font-semibold shadow-xs">
-                                    {apiKey}
+                                    {apiKey || 'Loading workspace key...'}
                                 </code>
                                 <Button
                                     onClick={handleCopyKey}
+                                    disabled={!apiKey}
                                     size="sm"
                                     variant="outline"
                                     className="border-border rounded-lg h-9 px-3 shrink-0"
@@ -724,6 +782,53 @@ export function BiometricDevicesManager() {
                                     {copiedKey ? <Check className="h-4 w-4 text-emerald-600 dark:text-emerald-400" /> : <Copy className="h-4 w-4" />}
                                 </Button>
                             </div>
+                        </div>
+                    </div>
+
+                    {/* Local Server PC Cloud Bridge One-Click Setup & Printable PDF Guide */}
+                    <div className="p-4 rounded-xl bg-emerald-500/5 border border-emerald-500/20 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                        <div className="space-y-1">
+                            <div className="flex items-center gap-2 flex-wrap">
+                                <Server className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                                <span className="text-xs font-bold text-foreground">
+                                    Local Server PC Cloud Bridge (Zero Cloud VM Billing)
+                                </span>
+                                <Badge variant="outline" className="text-[10px] font-semibold border-emerald-500/30 text-emerald-700 dark:text-emerald-400 bg-emerald-500/10">
+                                    Isolated to {tenantName}
+                                </Badge>
+                            </div>
+                            <p className="text-[11px] text-muted-foreground leading-relaxed">
+                                On your machine (<code className="font-mono font-semibold text-foreground">Menu → Network</code>): set{' '}
+                                <strong className="text-foreground">Mode = LAN</strong>,{' '}
+                                <strong className="text-foreground">ServerIP = Office PC IP</strong>,{' '}
+                                <strong className="text-foreground">ServerPort = 5005</strong>,{' '}
+                                <strong className="text-foreground">Realtime Re = Yes</strong>. Save <code className="font-mono text-foreground">config.env</code> into{' '}
+                                <code className="font-mono text-foreground">sync-agent\</code> and double-click <code className="font-mono text-foreground">OneClick-Setup-NIYAMO-Sync.bat</code>.
+                            </p>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2 shrink-0">
+                            <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                onClick={handleDownloadConfigEnv}
+                                disabled={!apiKey}
+                                className="h-9 rounded-xl text-xs font-semibold gap-1.5 border-emerald-500/30 bg-card hover:bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                            >
+                                <Download className="h-3.5 w-3.5" />
+                                Download config.env
+                            </Button>
+                            <Button
+                                type="button"
+                                size="sm"
+                                onClick={handleDownloadPdfGuide}
+                                disabled={isDownloadingPdf}
+                                className="h-9 rounded-xl text-xs font-bold gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white"
+                            >
+                                {isDownloadingPdf ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FileText className="h-3.5 w-3.5" />}
+                                Download Setup & Troubleshooting Guide (PDF)
+                            </Button>
                         </div>
                     </div>
                 </CardContent>
