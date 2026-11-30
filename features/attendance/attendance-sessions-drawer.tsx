@@ -1,6 +1,6 @@
 "use client"
 
-import React, { useState, useEffect, useMemo } from "react"
+import React, { useState, useEffect, useMemo, useRef } from "react"
 import {
     Dialog,
     DialogContent,
@@ -35,14 +35,13 @@ import {
     LogIn,
     LogOut,
     AlertCircle,
+    AlertTriangle,
     Info,
-    CalendarDays,
     Loader2,
     PlusCircle,
     Plane,
     MapPin,
     ShieldAlert,
-    XCircle,
     SlidersHorizontal,
 } from "lucide-react"
 import { format, isValid } from "date-fns"
@@ -64,6 +63,21 @@ interface AttendanceSessionsDrawerProps {
     onSessionUpdated?: () => void
 }
 
+const DAY_OPTIONS = [
+    "Present",
+    "Half Day",
+    "Extra Day",
+    "Extra Shift (Full)",
+    "Extra Shift (Half)",
+    "On Leave",
+    "Absent",
+    "Weekly Off",
+    "Holiday",
+] as const
+
+type DaySelection = (typeof DAY_OPTIONS)[number]
+type StatusSelection = "verified" | "pending" | "rejected" | "absent"
+
 const OUT_OF_AREA_PRESETS = [
     "Out-of-Area Field Work",
     "Client Site Visit",
@@ -78,43 +92,76 @@ const SESSION_EDIT_PRESETS = [
     "Client meeting",
 ]
 
+function resolveInitialDaySelection(record: any): DaySelection {
+    const dayType = getRecordDayType(record)
+    if (dayType === "Marked In" || dayType === "Marked Out") return "Present"
+    if (dayType === "Applied Leave" || dayType === "On Leave") return "On Leave"
+    if (dayType === "Not marked") return "Absent"
+    if ((DAY_OPTIONS as readonly string[]).includes(dayType)) {
+        return dayType as DaySelection
+    }
+    return "Present"
+}
+
+function resolveInitialStatusSelection(record: any): StatusSelection {
+    if (record.status === "verified" || record.status === "rejected" || record.status === "absent") {
+        return record.status
+    }
+    return "pending"
+}
+
 export function AttendanceSessionsDrawer({
     isOpen,
     onOpenChange,
     record,
-    initialTab,
     onSessionUpdated,
 }: AttendanceSessionsDrawerProps) {
     const utils = trpc.useUtils()
 
-    // Active tab inside the single unified drawer
-    const [activeTab, setActiveTab] = useState<UnifiedDrawerTab>("sessions")
-
-    // Working local draft state of sessions
+    // Live record ID (materializes when a virtual_ record receives its first manual session)
+    const [activeRecordId, setActiveRecordId] = useState<string>("")
     const [draftSessions, setDraftSessions] = useState<any[]>([])
     const [expandedSessionId, setExpandedSessionId] = useState<string | null>(null)
 
-    // Out-of-Area / Manual Add Session state
+    // Header Day & Status dropdown selections (Right side of Avatar Row)
+    const [selectedDay, setSelectedDay] = useState<DaySelection>("Present")
+    const [selectedStatus, setSelectedStatus] = useState<StatusSelection>("pending")
+    const [dayRemarks, setDayRemarks] = useState("")
+
+    // Add Manual Session collapsible panel (STRICTLY hidden by default until user clicks "+ Add Manual Session")
     const [showAddSessionForm, setShowAddSessionForm] = useState(false)
     const [addSessionForm, setAddSessionForm] = useState({
-        checkIn: "10:00",
-        checkOut: "19:00",
+        checkIn: "",
+        checkOut: "",
         dayType: "Present" as "Present" | "Half Day" | "Extra Day" | "Extra Shift (Full)" | "Extra Shift (Half)",
         locationLabel: "Out-of-Area Field Work",
         remarks: "",
         verifyImmediately: true,
     })
 
-    // Day Status / Duty / Edit / Urgent Leave / Absent controls
-    const [dutyType, setDutyType] = useState<"regular" | "half_day" | "extra_full" | "extra_half">("regular")
-    const [dayEditStatus, setDayEditStatus] = useState<"pending" | "verified" | "rejected" | "absent">("verified")
-    const [dayEditType, setDayEditType] = useState<string>("Present")
-    const [dayRemarks, setDayRemarks] = useState("")
+    // Leave panel fields (rendered cleanly ONLY when selectedDay === 'On Leave')
     const [urgentLeaveType, setUrgentLeaveType] = useState("Casual")
     const [urgentLeaveHalfDay, setUrgentLeaveHalfDay] = useState(false)
     const [urgentLeaveReason, setUrgentLeaveReason] = useState("")
 
-    // Confirmation modal state for open sessions without check-out
+    // Warning confirmation modal when converting existing Present punches -> Leave / Absent / Rejected
+    const [overrideWarningModal, setOverrideWarningModal] = useState<{
+        isOpen: boolean
+        targetLabel: string
+        sessionCount: number
+        workedHours: string
+        reason: string
+        onConfirm: (finalReason: string) => void
+    }>({
+        isOpen: false,
+        targetLabel: "",
+        sessionCount: 0,
+        workedHours: "0.00",
+        reason: "",
+        onConfirm: () => {},
+    })
+
+    // Auto Punch-Out safety confirmation modal for active "In Office" sessions
     const [confirmAutoOutModal, setConfirmAutoOutModal] = useState<{
         isOpen: boolean
         sessionNumbers: string
@@ -127,7 +174,7 @@ export function AttendanceSessionsDrawer({
         onConfirm: () => {},
     })
 
-    // Inline edit form state for an existing session
+    // Inline session time editor state
     const [inlineEditForm, setInlineEditForm] = useState<{
         checkInTime: string
         checkOutTime: string
@@ -171,65 +218,73 @@ export function AttendanceSessionsDrawer({
         return isValid(d) ? format(d, "EEEE, MMMM dd, yyyy") : String(val)
     }
 
+    const recordRef = useRef(record)
+    recordRef.current = record
+    const recordIdentityKey = record ? `${record.profile_id || record.id}::${record.date || ""}` : ""
+
+    // Initialize state only when opening a different employee/date record
     useEffect(() => {
-        if (record && isOpen) {
-            const rawSessions: any[] = record.sessions || []
+        const currentRecord = recordRef.current
+        if (currentRecord && isOpen && recordIdentityKey) {
+            const rawSessions: any[] = currentRecord.sessions || []
             const cloned = rawSessions.map((s, idx) => ({
                 ...s,
                 _original: { ...s },
                 _isModified: false,
                 session_number: s.session_number || idx + 1,
             }))
+            setActiveRecordId(currentRecord.id)
             setDraftSessions(cloned)
             setExpandedSessionId(null)
 
-            const hasPunches = Boolean(record.check_in || record.check_out || cloned.length > 0)
-            setActiveTab(initialTab || (hasPunches ? "sessions" : "day"))
-            setShowAddSessionForm(!hasPunches)
+            setSelectedDay(resolveInitialDaySelection(currentRecord))
+            setSelectedStatus(resolveInitialStatusSelection(currentRecord))
+            setDayRemarks(currentRecord.remarks || "")
 
-            setDutyType(
-                record.is_extra_shift
-                    ? record.extra_shift_type === "half"
-                        ? "extra_half"
-                        : "extra_full"
-                    : record.is_half_day
-                        ? "half_day"
-                        : "regular"
-            )
-            const resolvedDayType = getRecordDayType(record)
-            setDayEditType(
-                resolvedDayType === "Not marked"
-                    ? "Absent"
-                    : resolvedDayType === "Marked In" || resolvedDayType === "Marked Out"
-                        ? "Present"
-                        : resolvedDayType === "Applied Leave"
-                            ? "On Leave"
-                            : resolvedDayType
-            )
-            setDayEditStatus(
-                record.status === "verified" || record.status === "rejected" || record.status === "absent"
-                    ? record.status
-                    : "pending"
-            )
-            setDayRemarks(record.remarks || "")
-            setUrgentLeaveHalfDay(false)
-            setUrgentLeaveReason("")
+            // Never pre-fill or auto-expand manual session box on Absent / unmarked screen
+            setShowAddSessionForm(false)
             setAddSessionForm({
-                checkIn: "10:00",
-                checkOut: "19:00",
+                checkIn: "",
+                checkOut: "",
                 dayType: "Present",
                 locationLabel: "Out-of-Area Field Work",
                 remarks: "",
                 verifyImmediately: true,
             })
-        }
-    }, [record, isOpen, initialTab])
 
-    const hasUnsavedChanges = useMemo(() => draftSessions.some((s) => s._isModified), [draftSessions])
+            setUrgentLeaveHalfDay(Boolean(currentRecord.is_half_day))
+            setUrgentLeaveReason("")
+        }
+    }, [recordIdentityKey, isOpen])
+
+    // Sync refreshed sessions seamlessly if parent list refetches while drawer stays open
+    useEffect(() => {
+        if (record && isOpen && Array.isArray(record.sessions)) {
+            setDraftSessions((prev) => {
+                if (prev.some((s) => s._isModified)) return prev
+                return record.sessions.map((s: any, idx: number) => ({
+                    ...s,
+                    _original: { ...s },
+                    _isModified: false,
+                    session_number: s.session_number || idx + 1,
+                }))
+            })
+            if (record.id && !record.id.startsWith("virtual_")) {
+                setActiveRecordId(record.id)
+            }
+        }
+    }, [record, isOpen])
+
+    const hasUnsavedSessionChanges = useMemo(() => draftSessions.some((s) => s._isModified), [draftSessions])
+
+    const initialDay = useMemo(() => (record ? resolveInitialDaySelection(record) : "Present"), [record])
+    const initialStatus = useMemo(() => (record ? resolveInitialStatusSelection(record) : "pending"), [record])
+    const hasHeaderSelectionChanges =
+        selectedDay !== initialDay || selectedStatus !== initialStatus || (dayRemarks || "") !== (record?.remarks || "")
 
     const liveCreditedHours = useMemo(() => {
         const valid = draftSessions.filter((s) => s.status !== "rejected")
-        if (valid.length === 0 && record?.working_hours) {
+        if (valid.length === 0 && record?.working_hours && selectedDay !== "Absent" && selectedDay !== "On Leave") {
             return Number(record.working_hours).toFixed(2)
         }
         const totalSeconds = valid.reduce((acc, sess) => {
@@ -243,7 +298,7 @@ export function AttendanceSessionsDrawer({
             return acc + (sess.working_hours ? Number(sess.working_hours) * 3600 : 0)
         }, 0)
         return (totalSeconds / 3600).toFixed(2)
-    }, [draftSessions, record?.working_hours])
+    }, [draftSessions, record?.working_hours, selectedDay])
 
     const completedSessionsCount = useMemo(
         () => draftSessions.filter((s) => s.check_out && s.status !== "rejected").length,
@@ -252,6 +307,19 @@ export function AttendanceSessionsDrawer({
     const openSessionsCount = useMemo(
         () => draftSessions.filter((s) => !s.check_out && s.status !== "rejected").length,
         [draftSessions]
+    )
+
+    // True whenever employee already has present punch data on this date
+    const existingPresentSessions = useMemo(
+        () => draftSessions.filter((s) => s.status !== "rejected"),
+        [draftSessions]
+    )
+    const hasExistingPresentData = useMemo(
+        () =>
+            existingPresentSessions.length > 0 ||
+            Boolean(record?.check_in) ||
+            Number(record?.working_hours || 0) > 0,
+        [existingPresentSessions.length, record?.check_in, record?.working_hours]
     )
 
     const liveSessionDuration = useMemo(() => {
@@ -274,48 +342,18 @@ export function AttendanceSessionsDrawer({
         onOpenChange(false)
     }
 
-    const batchUpdateMutation = trpc.attendance.batchUpdateSessions.useMutation({
-        onSuccess: () => refreshAndClose("Attendance sessions saved and synchronized!"),
-        onError: (err) => toast.error(err.message || "Failed to save sessions"),
-    })
-
-    const addManualSessionMutation = trpc.attendance.addManualSession.useMutation({
-        onSuccess: () => refreshAndClose("Manual / Out-of-Area session recorded with audit remark!"),
-        onError: (err) => toast.error(err.message || "Failed to add manual session"),
-    })
-
-    const markLeaveOrAbsentMutation = trpc.attendance.markLeaveOrAbsent.useMutation({
-        onSuccess: (res) => {
-            if (res.outcome === "paid_leave") {
-                toast.success("Marked On Leave (Paid Leave deducted from balance).")
-            } else if (res.outcome === "split_half_paid_half_lop") {
-                toast.warning("0.5 Paid Leave used + 0.5 converted to Without Pay (LOP).")
-            } else if (res.outcome === "absent_lop") {
-                toast.warning("Leave balance exhausted: Automatically recorded as Absent (Without Pay / LOP).")
-            } else {
-                toast.success("Employee marked Absent for this date.")
-            }
-            refreshAndClose()
-        },
-        onError: (err) => toast.error(err.message || "Failed to update leave/absent status"),
-    })
-
-    const verifyDayMutation = trpc.attendance.verifyAttendance.useMutation({
-        onSuccess: (res) => refreshAndClose(`Attendance day marked as ${res.status}`),
-        onError: (err) => toast.error(err.message || "Failed to update day verification"),
-    })
-
-    const manualUpdateMutation = trpc.attendance.manualUpdate.useMutation({
-        onSuccess: () => refreshAndClose("Attendance day classification updated!"),
-        onError: (err) => toast.error(err.message || "Failed to update day classification"),
-    })
+    const batchUpdateMutation = trpc.attendance.batchUpdateSessions.useMutation()
+    const verifyDayMutation = trpc.attendance.verifyAttendance.useMutation()
+    const manualUpdateMutation = trpc.attendance.manualUpdate.useMutation()
+    const markLeaveOrAbsentMutation = trpc.attendance.markLeaveOrAbsent.useMutation()
+    const addManualSessionMutation = trpc.attendance.addManualSession.useMutation()
 
     const isBusy =
         batchUpdateMutation.isPending ||
-        addManualSessionMutation.isPending ||
-        markLeaveOrAbsentMutation.isPending ||
         verifyDayMutation.isPending ||
-        manualUpdateMutation.isPending
+        manualUpdateMutation.isPending ||
+        markLeaveOrAbsentMutation.isPending ||
+        addManualSessionMutation.isPending
 
     const handleStartInlineEdit = (sess: any) => {
         setExpandedSessionId(sess.id)
@@ -365,7 +403,7 @@ export function AttendanceSessionsDrawer({
             )
         )
         setExpandedSessionId(null)
-        toast.info("Session draft updated. Click 'Save Draft' or 'Verify All'.")
+        toast.info("Session draft updated. Click footer button to save.")
     }
 
     const handleToggleVerify = (sessionId: string) => {
@@ -434,35 +472,141 @@ export function AttendanceSessionsDrawer({
         )
     }
 
-    const handleVerifyAllAndSave = () => {
-        if (!record?.id || draftSessions.length === 0) return
+    // Add Manual Session (supports adding MULTIPLE sequential sessions without closing the drawer!)
+    const handleCreateManualSession = async (keepOpenForAnother = false) => {
+        if (!record) return
+        if (!addSessionForm.checkIn) {
+            toast.error("Please enter Check-In time")
+            return
+        }
+        try {
+            const res: any = await addManualSessionMutation.mutateAsync({
+                id: activeRecordId || record.id,
+                profileId: record.profile_id,
+                date: record.date,
+                checkIn: addSessionForm.checkIn,
+                checkOut: addSessionForm.checkOut || null,
+                dayType: addSessionForm.dayType,
+                verifyImmediately: addSessionForm.verifyImmediately,
+                locationLabel: addSessionForm.locationLabel,
+                remarks: addSessionForm.remarks || addSessionForm.locationLabel,
+            })
 
-        const openSessions = draftSessions.filter((s) => !s.check_out && s.status !== "rejected")
-        if (openSessions.length > 0) {
-            const now = new Date()
-            const timeFormatted = format(now, "hh:mm:ss a")
-            const sessionNumbers = openSessions.map((s) => `#${s.session_number || ""}`).join(", ")
-            setConfirmAutoOutModal({
-                isOpen: true,
-                sessionNumbers: `Session ${sessionNumbers}`,
-                currentTimeFormatted: timeFormatted,
-                onConfirm: () => {
-                    const finalSessions = draftSessions.map((s) => {
-                        if (s.status === "rejected") return s
-                        if (!s.check_out) {
-                            const inDate = new Date(s.check_in)
-                            const workingHours = (Math.max(0, now.getTime() - inDate.getTime()) / (1000 * 3600)).toFixed(2)
-                            const remarkText = s.remarks
-                                ? `${s.remarks} | Auto punch-out at ${timeFormatted} (Admin Verified)`
-                                : `Auto punch-out at ${timeFormatted} (Admin Verified)`
-                            return { ...s, check_out: now.toISOString(), working_hours: workingHours, remarks: remarkText, status: "verified" }
-                        }
-                        return { ...s, status: "verified" }
-                    })
-                    setDraftSessions(finalSessions)
-                    batchUpdateMutation.mutate({
-                        attendanceId: record.id,
-                        sessions: finalSessions.map((s) => ({
+            if (res?.attendance?.id) {
+                setActiveRecordId(res.attendance.id)
+            }
+            if (Array.isArray(res?.sessions)) {
+                setDraftSessions(
+                    res.sessions.map((s: any, idx: number) => ({
+                        ...s,
+                        _original: { ...s },
+                        _isModified: false,
+                        session_number: s.session_number || idx + 1,
+                    }))
+                )
+            }
+            setSelectedDay(addSessionForm.dayType)
+            setSelectedStatus(addSessionForm.verifyImmediately ? "verified" : "pending")
+
+            utils.attendance.getAttendance.invalidate()
+            onSessionUpdated?.()
+            toast.success(`Manual Session #${res?.session?.session_number || draftSessions.length + 1} added with system audit remark.`)
+
+            // Reset inputs for clean sequential multi-session entry
+            setAddSessionForm((p) => ({
+                ...p,
+                checkIn: "",
+                checkOut: "",
+                remarks: "",
+            }))
+            if (!keepOpenForAnother) {
+                setShowAddSessionForm(false)
+            }
+        } catch (err: any) {
+            toast.error(err?.message || "Failed to add manual session")
+        }
+    }
+
+    const handleSaveDraft = async () => {
+        const targetId = activeRecordId || record?.id
+        if (!targetId) return
+        try {
+            await batchUpdateMutation.mutateAsync({
+                attendanceId: targetId,
+                sessions: draftSessions.map((s) => ({
+                    id: s.id,
+                    check_in: s.check_in,
+                    check_out: s.check_out,
+                    status: s.status as any,
+                    remarks: s.remarks,
+                })),
+            })
+            refreshAndClose("Draft session edits saved!")
+        } catch (err: any) {
+            toast.error(err?.message || "Failed to save draft sessions")
+        }
+    }
+
+    // Core executor after any safety checks pass
+    const executeApproveAndSaveDay = async (overrideReason?: string) => {
+        if (!record) return
+        const targetId = activeRecordId || record.id
+        const finalNote = overrideReason?.trim() || dayRemarks.trim() || undefined
+
+        try {
+            // 1. Urgent Leave flow (with automatic balance check + Option A LOP)
+            if (selectedDay === "On Leave") {
+                const res = await markLeaveOrAbsentMutation.mutateAsync({
+                    id: targetId,
+                    profileId: record.profile_id,
+                    date: record.date,
+                    mode: "leave",
+                    leaveType: urgentLeaveType,
+                    isHalfDay: urgentLeaveHalfDay,
+                    reason: urgentLeaveReason.trim() || finalNote,
+                })
+                if (res.outcome === "paid_leave") {
+                    refreshAndClose("Marked On Leave (Paid Leave deducted from balance).")
+                } else if (res.outcome === "split_half_paid_half_lop") {
+                    toast.warning("0.5 Paid Leave used + 0.5 converted to Absent Without Pay (LOP).")
+                    refreshAndClose()
+                } else {
+                    toast.warning("Leave balance exhausted: Automatically recorded as Absent (Without Pay / LOP).")
+                    refreshAndClose()
+                }
+                return
+            }
+
+            // 2. Explicit Absent flow
+            if (selectedDay === "Absent" || selectedStatus === "absent") {
+                await markLeaveOrAbsentMutation.mutateAsync({
+                    id: targetId,
+                    profileId: record.profile_id,
+                    date: record.date,
+                    mode: "absent",
+                    reason: finalNote,
+                })
+                refreshAndClose("Attendance updated to Absent with system audit remark.")
+                return
+            }
+
+            // 3. Explicit Rejected Day flow
+            if (selectedStatus === "rejected") {
+                await verifyDayMutation.mutateAsync({
+                    id: targetId,
+                    status: "rejected",
+                    remarks: finalNote || `[System] Attendance rejected by admin/moderator${hasExistingPresentData ? " [Prior present session(s) excluded]" : ""}`,
+                })
+                refreshAndClose("Attendance day marked as Rejected.")
+                return
+            }
+
+            // 4. Present / Half Day / Extra Day / Extra Shift / Weekly Off / Holiday flow
+            const commitPresentSessionsAndVerify = async (sessionsToCommit: any[]) => {
+                if (sessionsToCommit.length > 0 && !targetId.startsWith("virtual_")) {
+                    await batchUpdateMutation.mutateAsync({
+                        attendanceId: targetId,
+                        sessions: sessionsToCommit.map((s) => ({
                             id: s.id,
                             check_in: s.check_in,
                             check_out: s.check_out,
@@ -470,139 +614,111 @@ export function AttendanceSessionsDrawer({
                             remarks: s.remarks,
                         })),
                     })
+                }
+
+                const isHalfDay = selectedDay === "Half Day"
+                const isExtraDay = selectedDay === "Extra Day"
+                const isExtraShift = selectedDay === "Extra Shift (Full)" || selectedDay === "Extra Shift (Half)"
+                const extraShiftType: "full" | "half" | null =
+                    selectedDay === "Extra Shift (Full)" ? "full" : selectedDay === "Extra Shift (Half)" ? "half" : null
+
+                if (selectedDay === "Weekly Off" || selectedDay === "Holiday" || selectedStatus === "pending") {
+                    await manualUpdateMutation.mutateAsync({
+                        id: targetId,
+                        status: selectedStatus === "pending" ? "pending" : "verified",
+                        dayType: selectedDay,
+                        isHalfDay,
+                        isExtraDay,
+                        isExtraShift,
+                        extraShiftType,
+                        remarks: finalNote,
+                    })
+                    refreshAndClose(`Attendance saved as ${selectedDay} (${selectedStatus}).`)
+                    return
+                }
+
+                await verifyDayMutation.mutateAsync({
+                    id: targetId,
+                    status: "verified",
+                    remarks: finalNote,
+                    isHalfDay,
+                    isExtraShift,
+                    extraShiftType,
+                })
+                refreshAndClose("Day attendance verified & saved!")
+            }
+
+            // Auto punch-out guard if approving while an "In Office" session lacks checkout
+            const openSessions = draftSessions.filter((s) => !s.check_out && s.status !== "rejected")
+            if (selectedStatus === "verified" && openSessions.length > 0) {
+                const now = new Date()
+                const timeFormatted = format(now, "hh:mm:ss a")
+                const sessionNumbers = openSessions.map((s) => `#${s.session_number || ""}`).join(", ")
+                setConfirmAutoOutModal({
+                    isOpen: true,
+                    sessionNumbers: `Session ${sessionNumbers}`,
+                    currentTimeFormatted: timeFormatted,
+                    onConfirm: async () => {
+                        const closedDraft = draftSessions.map((s) => {
+                            if (s.status === "rejected") return s
+                            if (!s.check_out) {
+                                const inDate = new Date(s.check_in)
+                                const workingHours = (Math.max(0, now.getTime() - inDate.getTime()) / (1000 * 3600)).toFixed(2)
+                                const remarkText = s.remarks
+                                    ? `${s.remarks} | Auto punch-out at ${timeFormatted} (Admin Verified)`
+                                    : `Auto punch-out at ${timeFormatted} (Admin Verified)`
+                                return { ...s, check_out: now.toISOString(), working_hours: workingHours, remarks: remarkText, status: "verified" }
+                            }
+                            return { ...s, status: "verified" }
+                        })
+                        setDraftSessions(closedDraft)
+                        await commitPresentSessionsAndVerify(closedDraft)
+                    },
+                })
+                return
+            }
+
+            const preparedSessions =
+                selectedStatus === "verified"
+                    ? draftSessions.map((s) => (s.status === "rejected" ? s : { ...s, status: "verified" }))
+                    : draftSessions
+
+            await commitPresentSessionsAndVerify(preparedSessions)
+        } catch (err: any) {
+            toast.error(err?.message || "Failed to update attendance")
+        }
+    }
+
+    // Unified Footer Button Click (Enforces Point 4: Warning confirmation when overwriting Present punches -> Leave/Absent/Rejected)
+    const handleFooterApproveClick = () => {
+        const isDestructiveConversion =
+            selectedDay === "On Leave" ||
+            selectedDay === "Absent" ||
+            selectedStatus === "absent" ||
+            selectedStatus === "rejected"
+
+        if (isDestructiveConversion && hasExistingPresentData) {
+            const targetLabel =
+                selectedDay === "On Leave"
+                    ? `On Leave (${urgentLeaveType}${urgentLeaveHalfDay ? " - Half Day" : ""})`
+                    : selectedStatus === "rejected"
+                        ? "Rejected Day (0.00 hrs)"
+                        : "Absent (Without Pay / LOP)"
+
+            setOverrideWarningModal({
+                isOpen: true,
+                targetLabel,
+                sessionCount: existingPresentSessions.length || (record?.check_in ? 1 : 0),
+                workedHours: liveCreditedHours,
+                reason: urgentLeaveReason || dayRemarks || "",
+                onConfirm: (finalReason) => {
+                    executeApproveAndSaveDay(finalReason)
                 },
             })
             return
         }
 
-        const finalSessions = draftSessions.map((s) => (s.status === "rejected" ? s : { ...s, status: "verified" }))
-        setDraftSessions(finalSessions)
-        batchUpdateMutation.mutate({
-            attendanceId: record.id,
-            sessions: finalSessions.map((s) => ({
-                id: s.id,
-                check_in: s.check_in,
-                check_out: s.check_out,
-                status: s.status as any,
-                remarks: s.remarks,
-            })),
-        })
-    }
-
-    const handleSaveDraft = () => {
-        if (!record?.id) return
-        batchUpdateMutation.mutate({
-            attendanceId: record.id,
-            sessions: draftSessions.map((s) => ({
-                id: s.id,
-                check_in: s.check_in,
-                check_out: s.check_out,
-                status: s.status as any,
-                remarks: s.remarks,
-            })),
-        })
-    }
-
-    const handleCreateManualSession = () => {
-        if (!record) return
-        if (!addSessionForm.checkIn) {
-            toast.error("Please select Check-In time")
-            return
-        }
-        addManualSessionMutation.mutate({
-            id: record.id,
-            profileId: record.profile_id,
-            date: record.date,
-            checkIn: addSessionForm.checkIn,
-            checkOut: addSessionForm.checkOut || null,
-            dayType: addSessionForm.dayType,
-            verifyImmediately: addSessionForm.verifyImmediately,
-            locationLabel: addSessionForm.locationLabel,
-            remarks: addSessionForm.remarks || addSessionForm.locationLabel,
-        })
-    }
-
-    const handleApproveDay = () => {
-        if (!record) return
-        verifyDayMutation.mutate({
-            id: record.id,
-            status: "verified",
-            remarks: dayRemarks || record.remarks || undefined,
-            isHalfDay: dutyType === "half_day",
-            isExtraShift: dutyType === "extra_full" || dutyType === "extra_half",
-            extraShiftType: dutyType === "extra_full" ? "full" : dutyType === "extra_half" ? "half" : null,
-        })
-    }
-
-    const handleRejectDay = () => {
-        if (!record) return
-        verifyDayMutation.mutate({
-            id: record.id,
-            status: "rejected",
-            remarks: dayRemarks.trim() || "Attendance rejected by admin/moderator",
-        })
-    }
-
-    const handleMarkAbsent = () => {
-        if (!record) return
-        markLeaveOrAbsentMutation.mutate({
-            id: record.id,
-            profileId: record.profile_id,
-            date: record.date,
-            mode: "absent",
-            reason: dayRemarks.trim() || undefined,
-        })
-    }
-
-    const handleUrgentLeaveSubmit = () => {
-        if (!record) return
-        markLeaveOrAbsentMutation.mutate({
-            id: record.id,
-            profileId: record.profile_id,
-            date: record.date,
-            mode: "leave",
-            leaveType: urgentLeaveType,
-            isHalfDay: urgentLeaveHalfDay,
-            reason: urgentLeaveReason.trim() || undefined,
-        })
-    }
-
-    const handleApplyDayClassification = () => {
-        if (!record) return
-        const isHalfDay = dayEditType === "Half Day"
-        const isExtraDay = dayEditType === "Extra Day"
-        const isExtraShift = dayEditType === "Extra Shift (Full)" || dayEditType === "Extra Shift (Half)"
-        const extraShiftType: "full" | "half" | null =
-            dayEditType === "Extra Shift (Full)" ? "full" : dayEditType === "Extra Shift (Half)" ? "half" : null
-
-        if (dayEditType === "Absent") {
-            handleMarkAbsent()
-            return
-        }
-        if (dayEditType === "On Leave") {
-            setUrgentLeaveReason(dayRemarks)
-            markLeaveOrAbsentMutation.mutate({
-                id: record.id,
-                profileId: record.profile_id,
-                date: record.date,
-                mode: "leave",
-                leaveType: urgentLeaveType,
-                isHalfDay: urgentLeaveHalfDay,
-                reason: dayRemarks.trim() || undefined,
-            })
-            return
-        }
-
-        manualUpdateMutation.mutate({
-            id: record.id,
-            status: dayEditStatus,
-            dayType: dayEditType,
-            isHalfDay,
-            isExtraDay,
-            isExtraShift,
-            extraShiftType,
-            remarks: dayRemarks.trim() || undefined,
-        })
+        executeApproveAndSaveDay()
     }
 
     if (!record) return null
@@ -611,18 +727,31 @@ export function AttendanceSessionsDrawer({
     const isCurrentlyCheckedIn = record.current_session_status === "checked_in"
     const hasRejected = draftSessions.some((s) => s.status === "rejected")
     const unverifiedCount = draftSessions.filter((s) => s.status !== "verified" && s.status !== "rejected").length
-    const allValidSessionsAlreadyVerified =
-        draftSessions.length > 0 && draftSessions.every((s) => s.status === "verified" || s.status === "rejected")
-    const hasOpenSession = draftSessions.some((s) => !s.check_out && s.status !== "rejected")
     const requestedLeaveUnits = urgentLeaveHalfDay ? 0.5 : 1.0
     const remainingPaid = leaveBalance?.remainingPaid ?? 0
+
+    const footerPrimaryLabel =
+        selectedDay === "On Leave"
+            ? "Approve & Apply Leave"
+            : selectedDay === "Absent" || selectedStatus === "absent"
+                ? "Confirm & Mark Absent"
+                : selectedStatus === "rejected"
+                    ? "Confirm & Reject Day"
+                    : "Approve & Verify Day"
+
+    const footerPrimaryClass =
+        selectedDay === "On Leave"
+            ? "bg-amber-600 hover:bg-amber-700 text-white"
+            : selectedDay === "Absent" || selectedStatus === "absent" || selectedStatus === "rejected"
+                ? "bg-rose-600 hover:bg-rose-700 text-white"
+                : "bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white"
 
     return (
         <>
             <Sheet
                 open={isOpen}
                 onOpenChange={(open) => {
-                    if (!open && hasUnsavedChanges && !isBusy) {
+                    if (!open && hasUnsavedSessionChanges && !isBusy) {
                         if (confirm("You have unsaved changes in this session. Discard them?")) {
                             onOpenChange(false)
                         }
@@ -634,7 +763,7 @@ export function AttendanceSessionsDrawer({
                 <SheetContent
                     side="right"
                     closeClassName="top-4 right-5"
-                    className="w-full sm:max-w-[590px] md:max-w-[650px] p-0 flex flex-col h-full bg-white dark:bg-slate-950 border-l border-slate-200/90 dark:border-slate-800/90 shadow-2xl z-50 overflow-hidden"
+                    className="w-full sm:max-w-[600px] md:max-w-[660px] p-0 flex flex-col h-full bg-white dark:bg-slate-950 border-l border-slate-200/90 dark:border-slate-800/90 shadow-2xl z-50 overflow-hidden"
                 >
                     {/* Header Area */}
                     <div className="shrink-0 px-6 pt-5 pb-3.5 border-b border-slate-100 dark:border-slate-800/80 bg-white dark:bg-slate-950">
@@ -655,15 +784,18 @@ export function AttendanceSessionsDrawer({
                             </div>
                         </div>
 
+                        {/* Employee Row + Right-End Day & Status Dropdowns */}
                         {employee && (
-                            <div className="flex items-center justify-between pt-3">
-                                <div className="flex items-center gap-3">
+                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3">
+                                <div className="flex items-center gap-3 min-w-0">
                                     <UserAvatarProfile
                                         user={employee}
                                         className="h-10 w-10 border border-background shadow-xs shrink-0 rounded-full"
                                     />
                                     <div className="flex flex-col min-w-0">
-                                        <span className="font-semibold text-sm text-foreground leading-tight">{employee.full_name}</span>
+                                        <span className="font-semibold text-sm text-foreground leading-tight truncate">
+                                            {employee.full_name}
+                                        </span>
                                         <div className="flex items-center gap-1.5 mt-0.5">
                                             {employee.designation?.name && (
                                                 <Badge
@@ -673,29 +805,92 @@ export function AttendanceSessionsDrawer({
                                                     {employee.designation.name}
                                                 </Badge>
                                             )}
-                                            <span className="text-[11px] text-muted-foreground font-medium capitalize">{employee.role || "Employee"}</span>
+                                            <span className="text-[11px] text-muted-foreground font-medium capitalize">
+                                                {employee.role || "Employee"}
+                                            </span>
+                                            {isCurrentlyCheckedIn && (
+                                                <span className="inline-flex items-center gap-1 px-1.5 py-0 rounded-full text-[9px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                                                    In Office
+                                                </span>
+                                            )}
                                         </div>
-                                        <span className="text-[11px] text-muted-foreground font-medium select-all">{employee.email}</span>
+                                        <span className="text-[11px] text-muted-foreground font-medium select-all truncate">
+                                            {employee.email}
+                                        </span>
                                     </div>
                                 </div>
 
-                                <div className="flex flex-col items-end gap-1 shrink-0">
-                                    {isCurrentlyCheckedIn ? (
-                                        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200/80 dark:bg-emerald-950/40 dark:text-emerald-400">
-                                            <span className="h-2 w-2 rounded-full bg-emerald-500 inline-block animate-pulse" />
-                                            In Office
-                                        </span>
-                                    ) : (
-                                        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200/80">
-                                            {getRecordDayType(record)}
-                                        </span>
-                                    )}
+                                {/* Right-End Controls: Day & Status Dropdowns + Leave Balance */}
+                                <div className="flex flex-col items-start sm:items-end gap-1.5 shrink-0">
+                                    <div className="flex items-center gap-1.5 flex-wrap">
+                                        <div className="flex items-center gap-1">
+                                            <span className="text-[10px] font-bold uppercase text-muted-foreground">Day:</span>
+                                            <Select
+                                                value={selectedDay}
+                                                onValueChange={(val: DaySelection) => {
+                                                    setSelectedDay(val)
+                                                    if (val === "Absent") {
+                                                        setSelectedStatus("absent")
+                                                    } else if (val === "On Leave") {
+                                                        setSelectedStatus("verified")
+                                                    } else if (selectedStatus === "absent") {
+                                                        setSelectedStatus("verified")
+                                                    }
+                                                }}
+                                            >
+                                                <SelectTrigger className="h-7 w-[132px] text-[11px] font-bold rounded-lg bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-700 px-2">
+                                                    <SelectValue />
+                                                </SelectTrigger>
+                                                <SelectContent>
+                                                    {DAY_OPTIONS.map((opt) => (
+                                                        <SelectItem key={opt} value={opt} className="text-xs font-medium">
+                                                            {opt}
+                                                        </SelectItem>
+                                                    ))}
+                                                </SelectContent>
+                                            </Select>
+                                        </div>
+
+                                        <div className="flex items-center gap-1">
+                                            <span className="text-[10px] font-bold uppercase text-muted-foreground">Status:</span>
+                                            <Select
+                                                value={selectedStatus}
+                                                onValueChange={(val: StatusSelection) => {
+                                                    setSelectedStatus(val)
+                                                    if (val === "absent") {
+                                                        setSelectedDay("Absent")
+                                                    }
+                                                }}
+                                            >
+                                                <SelectTrigger
+                                                    className={cn(
+                                                        "h-7 w-[104px] text-[11px] font-bold rounded-lg px-2 capitalize",
+                                                        selectedStatus === "verified"
+                                                            ? "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300"
+                                                            : selectedStatus === "rejected" || selectedStatus === "absent"
+                                                                ? "bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/40 dark:text-rose-300"
+                                                                : "bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300"
+                                                    )}
+                                                >
+                                                    <SelectValue />
+                                                </SelectTrigger>
+                                                <SelectContent>
+                                                    <SelectItem value="verified" className="text-xs font-semibold text-emerald-700">Verified</SelectItem>
+                                                    <SelectItem value="pending" className="text-xs font-semibold text-amber-700">Pending</SelectItem>
+                                                    <SelectItem value="rejected" className="text-xs font-semibold text-rose-700">Rejected</SelectItem>
+                                                    <SelectItem value="absent" className="text-xs font-semibold text-rose-700">Absent</SelectItem>
+                                                </SelectContent>
+                                            </Select>
+                                        </div>
+                                    </div>
+
                                     <span className="text-[11px] font-semibold text-muted-foreground">
                                         {isBalanceLoading ? (
                                             "Checking leave balance..."
                                         ) : leaveBalance ? (
                                             <span className={remainingPaid > 0 ? "text-emerald-700 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400"}>
-                                                Leave Left: {leaveBalance.remainingPaid} / {leaveBalance.allottedTotal}
+                                                Leave Left: {leaveBalance.remainingPaid} / {leaveBalance.allottedTotal} ({leaveBalance.periodLabel})
                                             </span>
                                         ) : null}
                                     </span>
@@ -729,45 +924,15 @@ export function AttendanceSessionsDrawer({
                             <div className="p-2 rounded-xl border border-slate-200/80 dark:border-slate-800/80 bg-white dark:bg-slate-900/60 flex items-center gap-2">
                                 <FileText className="w-3.5 h-3.5 text-amber-600 shrink-0" />
                                 <div className="min-w-0">
-                                    <span className="text-[9px] uppercase font-semibold text-muted-foreground block">STATUS</span>
+                                    <span className="text-[9px] uppercase font-semibold text-muted-foreground block">SELECTED</span>
                                     <span className="text-xs font-bold capitalize truncate block">
-                                        {hasUnsavedChanges ? "Pending Save" : record.status || "Pending"}
+                                        {selectedDay} · {selectedStatus}
                                     </span>
                                 </div>
                             </div>
                         </div>
 
-                        {/* Unified Drawer Tab Switcher */}
-                        <div className="mt-3 grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800">
-                            <button
-                                type="button"
-                                onClick={() => setActiveTab("sessions")}
-                                className={cn(
-                                    "py-1.5 px-3 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer",
-                                    activeTab === "sessions"
-                                        ? "bg-white dark:bg-slate-950 text-foreground shadow-xs"
-                                        : "text-muted-foreground hover:text-foreground"
-                                )}
-                            >
-                                <CalendarDays className="w-3.5 h-3.5" />
-                                Sessions & Add Field Work ({draftSessions.length})
-                            </button>
-                            <button
-                                type="button"
-                                onClick={() => setActiveTab("day")}
-                                className={cn(
-                                    "py-1.5 px-3 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer",
-                                    activeTab === "day"
-                                        ? "bg-white dark:bg-slate-950 text-foreground shadow-xs"
-                                        : "text-muted-foreground hover:text-foreground"
-                                )}
-                            >
-                                <Plane className="w-3.5 h-3.5" />
-                                Day Status, Urgent Leave & Absent
-                            </button>
-                        </div>
-
-                        {hasRejected && activeTab === "sessions" && (
+                        {hasRejected && selectedDay !== "On Leave" && (
                             <div className="mt-2 p-2 rounded-xl bg-rose-500/10 border border-rose-500/25 text-rose-800 dark:text-rose-300 text-[11px] flex items-center gap-2 font-medium">
                                 <Info className="w-3.5 h-3.5 shrink-0 text-rose-600" />
                                 <span>Rejected sessions are excluded (<strong>0.00 hrs</strong>) from credited hours.</span>
@@ -775,11 +940,123 @@ export function AttendanceSessionsDrawer({
                         )}
                     </div>
 
-                    {/* Scrollable Body */}
+                    {/* Dynamic Body: ONLY Leave Details when Day === 'On Leave'; otherwise Sessions & Add Manual Session */}
                     <div className="flex-1 min-h-0 overflow-y-auto px-6 py-4 space-y-4 custom-scrollbar">
-                        {activeTab === "sessions" ? (
+                        {selectedDay === "On Leave" ? (
+                            /* POINT 3: Leave Details View ONLY when Day = On Leave */
+                            <div className="space-y-4">
+                                <div className="p-4 rounded-2xl border border-amber-200/80 dark:border-amber-900/60 bg-amber-50/40 dark:bg-amber-950/20 space-y-3.5">
+                                    <div className="flex items-center justify-between flex-wrap gap-2">
+                                        <span className="text-xs font-bold text-amber-900 dark:text-amber-200 flex items-center gap-1.5">
+                                            <Plane className="w-4 h-4 text-amber-600" />
+                                            Leave Allotment & Details
+                                        </span>
+                                        {leaveBalance && (
+                                            <Badge variant="outline" className="text-[10px] border-amber-400/50 text-amber-800 dark:text-amber-300">
+                                                Cycle: {leaveBalance.periodLabel}
+                                            </Badge>
+                                        )}
+                                    </div>
+
+                                    {leaveBalance && (
+                                        <div className="grid grid-cols-3 gap-2 text-center bg-white/90 dark:bg-slate-950/70 p-3 rounded-xl border border-amber-200/60 dark:border-amber-900/40">
+                                            <div>
+                                                <span className="text-[10px] uppercase font-bold text-muted-foreground block">Allotted</span>
+                                                <span className="text-sm font-black">{leaveBalance.allottedTotal}</span>
+                                            </div>
+                                            <div>
+                                                <span className="text-[10px] uppercase font-bold text-muted-foreground block">Used Paid</span>
+                                                <span className="text-sm font-black text-amber-600">{leaveBalance.usedPaid}</span>
+                                            </div>
+                                            <div>
+                                                <span className="text-[10px] uppercase font-bold text-muted-foreground block">Remaining Paid</span>
+                                                <span className={cn("text-sm font-black", remainingPaid > 0 ? "text-emerald-600" : "text-rose-600")}>
+                                                    {leaveBalance.remainingPaid}
+                                                </span>
+                                            </div>
+                                        </div>
+                                    )}
+
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                        <div className="space-y-1">
+                                            <Label className="text-[11px] font-bold uppercase text-muted-foreground">Leave Type</Label>
+                                            <Select value={urgentLeaveType} onValueChange={setUrgentLeaveType}>
+                                                <SelectTrigger className="h-9 text-xs bg-white dark:bg-slate-950">
+                                                    <SelectValue />
+                                                </SelectTrigger>
+                                                <SelectContent>
+                                                    {Object.keys(leaveBalance?.types || { Casual: 6, Sick: 6, Earned: 6 }).map((t) => (
+                                                        <SelectItem key={t} value={t}>
+                                                            {t} ({leaveBalance?.usedByType?.[t] || 0}/{leaveBalance?.types?.[t] ?? 0} used)
+                                                        </SelectItem>
+                                                    ))}
+                                                </SelectContent>
+                                            </Select>
+                                        </div>
+
+                                        <div className="space-y-1">
+                                            <Label className="text-[11px] font-bold uppercase text-muted-foreground">Leave Duration</Label>
+                                            <Select
+                                                value={urgentLeaveHalfDay ? "half" : "full"}
+                                                onValueChange={(v) => setUrgentLeaveHalfDay(v === "half")}
+                                            >
+                                                <SelectTrigger className="h-9 text-xs bg-white dark:bg-slate-950">
+                                                    <SelectValue />
+                                                </SelectTrigger>
+                                                <SelectContent>
+                                                    <SelectItem value="full">Full Day (1.0)</SelectItem>
+                                                    <SelectItem value="half">Half Day (0.5)</SelectItem>
+                                                </SelectContent>
+                                            </Select>
+                                        </div>
+                                    </div>
+
+                                    {leaveBalance && (
+                                        <div
+                                            className={cn(
+                                                "p-3 rounded-xl border text-xs font-semibold flex items-start gap-2",
+                                                remainingPaid >= requestedLeaveUnits
+                                                    ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-800 dark:text-emerald-300"
+                                                    : remainingPaid === 0.5 && requestedLeaveUnits === 1.0
+                                                        ? "bg-amber-500/15 border-amber-500/40 text-amber-900 dark:text-amber-200"
+                                                        : "bg-rose-500/10 border-rose-500/30 text-rose-800 dark:text-rose-300"
+                                            )}
+                                        >
+                                            <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />
+                                            <span>
+                                                {remainingPaid >= requestedLeaveUnits
+                                                    ? `Covered by Paid Balance: ${requestedLeaveUnits} Paid Leave will be debited (${(remainingPaid - requestedLeaveUnits).toFixed(1)} left).`
+                                                    : remainingPaid === 0.5 && requestedLeaveUnits === 1.0
+                                                        ? "Partial Balance (0.5 left): Consumes 0.5 Paid Half-Day Leave + converts remaining 0.5 to Absent Without Pay (LOP)."
+                                                        : `Leave Balance Exhausted (${remainingPaid} left): Beyond-balance day automatically converts to Absent (Without Pay / LOP).`}
+                                            </span>
+                                        </div>
+                                    )}
+
+                                    <div className="space-y-1">
+                                        <Label className="text-[11px] font-bold uppercase text-muted-foreground">Leave Reason / Remark</Label>
+                                        <Input
+                                            placeholder="Urgent leave reason (e.g. Medical emergency, family work)..."
+                                            value={urgentLeaveReason}
+                                            onChange={(e) => setUrgentLeaveReason(e.target.value)}
+                                            className="h-9 text-xs bg-white dark:bg-slate-950"
+                                        />
+                                    </div>
+
+                                    {hasExistingPresentData && (
+                                        <div className="p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-800 dark:text-rose-300 text-[11px] font-semibold flex items-start gap-2">
+                                            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600" />
+                                            <span>
+                                                Warning: This date has {existingPresentSessions.length || 1} recorded Present session(s) ({liveCreditedHours}h). Clicking <strong>Approve &amp; Apply Leave</strong> in the footer will prompt confirmation to exclude those punches.
+                                            </span>
+                                        </div>
+                                    )}
+                                </div>
+                            </div>
+                        ) : (
+                            /* SESSIONS & ADD MANUAL SESSION VIEW */
                             <>
-                                {/* Top Action Strip inside Sessions tab */}
+                                {/* Top Action Header inside Sessions view */}
                                 <div className="flex items-center justify-between gap-2">
                                     <span className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
                                         Recorded Sessions ({draftSessions.length})
@@ -792,21 +1069,25 @@ export function AttendanceSessionsDrawer({
                                         className="h-8 rounded-xl text-xs font-bold gap-1.5 border-indigo-500/30 text-indigo-700 dark:text-indigo-300"
                                     >
                                         <PlusCircle className="w-3.5 h-3.5" />
-                                        {showAddSessionForm ? "Hide Add Form" : "Add Out-of-Area / Manual Session"}
+                                        {showAddSessionForm ? "Close Manual Form" : "Add Manual Session"}
                                     </Button>
                                 </div>
 
-                                {/* Out-of-Area / Manual Attendance Add Form */}
+                                {/* Add Manual Session Form (ONLY visible after user explicitly clicks "+ Add Manual Session") */}
                                 {showAddSessionForm && (
                                     <div className="p-4 rounded-2xl border border-indigo-200/80 dark:border-indigo-900/60 bg-indigo-50/40 dark:bg-indigo-950/20 space-y-3">
-                                        <div className="flex items-center justify-between">
+                                        <div className="flex items-center justify-between flex-wrap gap-2">
                                             <span className="text-xs font-bold text-indigo-900 dark:text-indigo-200 flex items-center gap-1.5">
                                                 <MapPin className="w-3.5 h-3.5 text-indigo-600" />
-                                                Add Manual / Out-of-Area Attendance
+                                                Add Manual / Out-of-Area Session #{draftSessions.length + 1}
                                             </span>
-                                            <Badge variant="outline" className="text-[10px] border-indigo-400/40 text-indigo-700 dark:text-indigo-300">
-                                                System Audit Remark Auto-Added
-                                            </Badge>
+                                            <button
+                                                type="button"
+                                                onClick={() => setAddSessionForm((p) => ({ ...p, checkIn: "10:00", checkOut: "19:00" }))}
+                                                className="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-white dark:bg-slate-900 border border-indigo-200 dark:border-indigo-800 text-indigo-700 dark:text-indigo-300 cursor-pointer"
+                                            >
+                                                Fill 10:00 AM – 07:00 PM
+                                            </button>
                                         </div>
 
                                         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
@@ -849,7 +1130,7 @@ export function AttendanceSessionsDrawer({
                                         </div>
 
                                         <div className="space-y-1.5">
-                                            <Label className="text-[11px] font-bold uppercase text-muted-foreground">Field / Reason Presets</Label>
+                                            <Label className="text-[11px] font-bold uppercase text-muted-foreground">Reason Presets (System Remark Auto-Generated)</Label>
                                             <div className="flex flex-wrap gap-1">
                                                 {OUT_OF_AREA_PRESETS.map((preset) => (
                                                     <button
@@ -877,7 +1158,7 @@ export function AttendanceSessionsDrawer({
                                             />
                                         </div>
 
-                                        <div className="flex items-center justify-between pt-1">
+                                        <div className="flex items-center justify-between flex-wrap gap-2 pt-1">
                                             <label className="flex items-center gap-2 text-xs font-medium cursor-pointer">
                                                 <input
                                                     type="checkbox"
@@ -885,18 +1166,30 @@ export function AttendanceSessionsDrawer({
                                                     onChange={(e) => setAddSessionForm((p) => ({ ...p, verifyImmediately: e.target.checked }))}
                                                     className="rounded border-slate-300"
                                                 />
-                                                Approve & Verify Immediately
+                                                Approve & Verify Session
                                             </label>
-                                            <Button
-                                                type="button"
-                                                size="sm"
-                                                disabled={isBusy}
-                                                onClick={handleCreateManualSession}
-                                                className="h-8 px-3.5 rounded-xl text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white gap-1.5"
-                                            >
-                                                {addManualSessionMutation.isPending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
-                                                Save Field Work Entry
-                                            </Button>
+                                            <div className="flex items-center gap-2">
+                                                <Button
+                                                    type="button"
+                                                    size="sm"
+                                                    variant="outline"
+                                                    disabled={isBusy}
+                                                    onClick={() => handleCreateManualSession(true)}
+                                                    className="h-8 px-3 rounded-xl text-xs font-semibold border-indigo-300 text-indigo-700 dark:text-indigo-300"
+                                                >
+                                                    Save & Add Another
+                                                </Button>
+                                                <Button
+                                                    type="button"
+                                                    size="sm"
+                                                    disabled={isBusy}
+                                                    onClick={() => handleCreateManualSession(false)}
+                                                    className="h-8 px-3.5 rounded-xl text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white gap-1.5"
+                                                >
+                                                    {addManualSessionMutation.isPending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
+                                                    Save Session
+                                                </Button>
+                                            </div>
                                         </div>
                                     </div>
                                 )}
@@ -1080,257 +1373,51 @@ export function AttendanceSessionsDrawer({
                                             </div>
                                         )
                                     })
-                                ) : (
-                                    <div className="py-6 text-center text-muted-foreground border border-dashed rounded-2xl">
+                                ) : !showAddSessionForm ? (
+                                    <div className="py-10 text-center text-muted-foreground border border-dashed rounded-2xl">
                                         <AlertCircle className="w-7 h-7 mx-auto mb-1.5 text-muted-foreground/40" />
                                         <p className="text-xs font-medium">No punch sessions recorded for this date.</p>
                                         <p className="text-[11px] text-muted-foreground/80 mt-0.5">
-                                            Use the form above to add Out-of-Area attendance, or switch to &ldquo;Day Status, Urgent Leave &amp; Absent&rdquo;.
+                                            Click <strong>+ Add Manual Session</strong> above to log Out-of-Area work, or switch <strong>Day</strong> dropdown to <strong>On Leave</strong> / <strong>Absent</strong>.
                                         </p>
                                     </div>
-                                )}
-                            </>
-                        ) : (
-                            /* TAB 2: UNIFIED DAY STATUS, URGENT LEAVE & MARK ABSENT */
-                            <div className="space-y-4">
-                                {/* Quick Day Decision Strip (replaces standalone Verify / Reject / Absent popups) */}
-                                <div className="p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800/80 bg-slate-50/50 dark:bg-slate-900/30 space-y-3">
-                                    <div className="flex items-center justify-between gap-2 flex-wrap">
-                                        <span className="text-xs font-bold text-foreground">Quick Day Decision</span>
-                                        <div className="w-48">
-                                            <Select value={dutyType} onValueChange={(v: any) => setDutyType(v)}>
-                                                <SelectTrigger className="h-8 text-xs bg-white dark:bg-slate-950">
-                                                    <SelectValue />
-                                                </SelectTrigger>
-                                                <SelectContent>
-                                                    <SelectItem value="regular">Regular Duty</SelectItem>
-                                                    <SelectItem value="half_day">Half Day Duty</SelectItem>
-                                                    <SelectItem value="extra_full">Extra Shift (Full 1.0x)</SelectItem>
-                                                    <SelectItem value="extra_half">Extra Shift (Half 0.5x)</SelectItem>
-                                                </SelectContent>
-                                            </Select>
-                                        </div>
-                                    </div>
+                                ) : null}
+
+                                {/* Optional Day Audit Remark Input (shown compactly for Present/Absent changes) */}
+                                <div className="space-y-1 pt-1">
+                                    <Label className="text-[11px] font-bold uppercase text-muted-foreground">Day Audit Remark (Optional)</Label>
                                     <Input
-                                        placeholder="Optional reason / remark for approval, rejection, or absent..."
+                                        placeholder="Add note or system remark reason..."
                                         value={dayRemarks}
                                         onChange={(e) => setDayRemarks(e.target.value)}
                                         className="h-8 text-xs bg-white dark:bg-slate-950"
                                     />
-                                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                                        <Button
-                                            type="button"
-                                            size="sm"
-                                            disabled={isBusy}
-                                            onClick={handleApproveDay}
-                                            className="h-9 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white gap-1.5"
-                                        >
-                                            <CheckCircle2 className="w-3.5 h-3.5" />
-                                            Approve & Verify Day
-                                        </Button>
-                                        <Button
-                                            type="button"
-                                            size="sm"
-                                            variant="destructive"
-                                            disabled={isBusy}
-                                            onClick={handleRejectDay}
-                                            className="h-9 rounded-xl text-xs font-bold gap-1.5"
-                                        >
-                                            <XCircle className="w-3.5 h-3.5" />
-                                            Reject Day
-                                        </Button>
-                                        <Button
-                                            type="button"
-                                            size="sm"
-                                            variant="outline"
-                                            disabled={isBusy}
-                                            onClick={handleMarkAbsent}
-                                            className="h-9 rounded-xl text-xs font-bold border-rose-300 bg-rose-50 hover:bg-rose-100 text-rose-700 dark:bg-rose-950/30 dark:border-rose-800 dark:text-rose-300 gap-1.5"
-                                        >
-                                            <UserX className="w-3.5 h-3.5" />
-                                            Mark Absent (LOP)
-                                        </Button>
-                                    </div>
                                 </div>
-
-                                {/* Urgent Leave Placement (No prior employee application required) */}
-                                <div className="p-4 rounded-2xl border border-amber-200/80 dark:border-amber-900/60 bg-amber-50/40 dark:bg-amber-950/20 space-y-3">
-                                    <div className="flex items-center justify-between flex-wrap gap-2">
-                                        <span className="text-xs font-bold text-amber-900 dark:text-amber-200 flex items-center gap-1.5">
-                                            <Plane className="w-3.5 h-3.5 text-amber-600" />
-                                            Urgent &ldquo;Mark On Leave&rdquo; (Balance-Aware)
-                                        </span>
-                                        {leaveBalance && (
-                                            <Badge variant="outline" className="text-[10px] border-amber-400/50 text-amber-800 dark:text-amber-300">
-                                                Cycle: {leaveBalance.periodLabel}
-                                            </Badge>
-                                        )}
-                                    </div>
-
-                                    {leaveBalance && (
-                                        <div className="grid grid-cols-3 gap-2 text-center bg-white/80 dark:bg-slate-950/70 p-2.5 rounded-xl border border-amber-200/60 dark:border-amber-900/40">
-                                            <div>
-                                                <span className="text-[9px] uppercase font-bold text-muted-foreground block">Allotted</span>
-                                                <span className="text-xs font-black">{leaveBalance.allottedTotal}</span>
-                                            </div>
-                                            <div>
-                                                <span className="text-[9px] uppercase font-bold text-muted-foreground block">Used Paid</span>
-                                                <span className="text-xs font-black text-amber-600">{leaveBalance.usedPaid}</span>
-                                            </div>
-                                            <div>
-                                                <span className="text-[9px] uppercase font-bold text-muted-foreground block">Remaining</span>
-                                                <span className={cn("text-xs font-black", remainingPaid > 0 ? "text-emerald-600" : "text-rose-600")}>
-                                                    {leaveBalance.remainingPaid}
-                                                </span>
-                                            </div>
-                                        </div>
-                                    )}
-
-                                    <div className="grid grid-cols-2 gap-2.5">
-                                        <div className="space-y-1">
-                                            <Label className="text-[11px] font-bold uppercase text-muted-foreground">Leave Type</Label>
-                                            <Select value={urgentLeaveType} onValueChange={setUrgentLeaveType}>
-                                                <SelectTrigger className="h-8 text-xs bg-white dark:bg-slate-950">
-                                                    <SelectValue />
-                                                </SelectTrigger>
-                                                <SelectContent>
-                                                    {Object.keys(leaveBalance?.types || { Casual: 6, Sick: 6, Earned: 6 }).map((t) => (
-                                                        <SelectItem key={t} value={t}>
-                                                            {t} ({leaveBalance?.usedByType?.[t] || 0}/{leaveBalance?.types?.[t] ?? 0} used)
-                                                        </SelectItem>
-                                                    ))}
-                                                </SelectContent>
-                                            </Select>
-                                        </div>
-                                        <div className="space-y-1">
-                                            <Label className="text-[11px] font-bold uppercase text-muted-foreground">Duration</Label>
-                                            <Select
-                                                value={urgentLeaveHalfDay ? "half" : "full"}
-                                                onValueChange={(v) => setUrgentLeaveHalfDay(v === "half")}
-                                            >
-                                                <SelectTrigger className="h-8 text-xs bg-white dark:bg-slate-950">
-                                                    <SelectValue />
-                                                </SelectTrigger>
-                                                <SelectContent>
-                                                    <SelectItem value="full">Full Day (1.0)</SelectItem>
-                                                    <SelectItem value="half">Half Day (0.5)</SelectItem>
-                                                </SelectContent>
-                                            </Select>
-                                        </div>
-                                    </div>
-
-                                    {/* Live Balance & Beyond-Balance LOP Preview */}
-                                    {leaveBalance && (
-                                        <div
-                                            className={cn(
-                                                "p-2.5 rounded-xl border text-[11px] font-semibold flex items-start gap-2",
-                                                remainingPaid >= requestedLeaveUnits
-                                                    ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-800 dark:text-emerald-300"
-                                                    : remainingPaid === 0.5 && requestedLeaveUnits === 1.0
-                                                        ? "bg-amber-500/15 border-amber-500/40 text-amber-900 dark:text-amber-200"
-                                                        : "bg-rose-500/10 border-rose-500/30 text-rose-800 dark:text-rose-300"
-                                            )}
-                                        >
-                                            <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />
-                                            <span>
-                                                {remainingPaid >= requestedLeaveUnits
-                                                    ? `Covered by Paid Balance: ${requestedLeaveUnits} Paid Leave will be debited (${(remainingPaid - requestedLeaveUnits).toFixed(1)} left).`
-                                                    : remainingPaid === 0.5 && requestedLeaveUnits === 1.0
-                                                        ? "Partial Balance (0.5 left): Uses 0.5 Paid Half-Day Leave + automatically converts remaining 0.5 into Absent Without Pay (LOP)."
-                                                        : `Leave Balance Exhausted (${remainingPaid} remaining): Beyond-balance day automatically converts to Absent (Without Pay / LOP).`}
-                                            </span>
-                                        </div>
-                                    )}
-
-                                    <div className="flex items-center gap-2">
-                                        <Input
-                                            placeholder="Urgent leave reason (e.g. Medical emergency, family work)..."
-                                            value={urgentLeaveReason}
-                                            onChange={(e) => setUrgentLeaveReason(e.target.value)}
-                                            className="h-8 text-xs bg-white dark:bg-slate-950 flex-1"
-                                        />
-                                        <Button
-                                            type="button"
-                                            size="sm"
-                                            disabled={isBusy}
-                                            onClick={handleUrgentLeaveSubmit}
-                                            className="h-8 px-3.5 rounded-xl text-xs font-bold bg-amber-600 hover:bg-amber-700 text-white shrink-0"
-                                        >
-                                            {markLeaveOrAbsentMutation.isPending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : "Mark On Leave"}
-                                        </Button>
-                                    </div>
-                                </div>
-
-                                {/* Day Classification Override (replaces Edit Attendance Record dialog) */}
-                                <div className="p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800/80 bg-white dark:bg-slate-950 space-y-3">
-                                    <span className="text-xs font-bold text-foreground block">Day Classification & Status Override</span>
-                                    <div className="grid grid-cols-2 gap-2.5">
-                                        <div className="space-y-1">
-                                            <Label className="text-[11px] font-bold uppercase text-muted-foreground">Verification Status</Label>
-                                            <Select value={dayEditStatus} onValueChange={(v: any) => setDayEditStatus(v)}>
-                                                <SelectTrigger className="h-8 text-xs">
-                                                    <SelectValue />
-                                                </SelectTrigger>
-                                                <SelectContent>
-                                                    <SelectItem value="pending">Pending</SelectItem>
-                                                    <SelectItem value="verified">Verified</SelectItem>
-                                                    <SelectItem value="rejected">Rejected</SelectItem>
-                                                    <SelectItem value="absent">Absent</SelectItem>
-                                                </SelectContent>
-                                            </Select>
-                                        </div>
-                                        <div className="space-y-1">
-                                            <Label className="text-[11px] font-bold uppercase text-muted-foreground">Day Type</Label>
-                                            <Select value={dayEditType} onValueChange={setDayEditType}>
-                                                <SelectTrigger className="h-8 text-xs">
-                                                    <SelectValue />
-                                                </SelectTrigger>
-                                                <SelectContent>
-                                                    <SelectItem value="Present">Present</SelectItem>
-                                                    <SelectItem value="Half Day">Half Day</SelectItem>
-                                                    <SelectItem value="Extra Day">Extra Day</SelectItem>
-                                                    <SelectItem value="Extra Shift (Full)">Extra Shift (Full - 1.0x)</SelectItem>
-                                                    <SelectItem value="Extra Shift (Half)">Extra Shift (Half - 0.5x)</SelectItem>
-                                                    <SelectItem value="On Leave">On Leave</SelectItem>
-                                                    <SelectItem value="Weekly Off">Weekly Off</SelectItem>
-                                                    <SelectItem value="Holiday">Holiday</SelectItem>
-                                                    <SelectItem value="Absent">Absent</SelectItem>
-                                                </SelectContent>
-                                            </Select>
-                                        </div>
-                                    </div>
-                                    <div className="flex justify-end">
-                                        <Button
-                                            type="button"
-                                            size="sm"
-                                            variant="secondary"
-                                            disabled={isBusy}
-                                            onClick={handleApplyDayClassification}
-                                            className="h-8 px-4 rounded-xl text-xs font-bold gap-1.5"
-                                        >
-                                            <Save className="w-3.5 h-3.5" />
-                                            Apply Classification Update
-                                        </Button>
-                                    </div>
-                                </div>
-                            </div>
+                            </>
                         )}
                     </div>
 
-                    {/* Footer Action Bar */}
+                    {/* Footer Bar (Point 2): Close + Save Draft + Approve & Verify Day */}
                     <div className="shrink-0 px-6 py-3.5 border-t border-slate-200/80 dark:border-slate-800/80 bg-white dark:bg-slate-950 flex items-center justify-between gap-3">
                         <div className="flex items-center gap-2 text-xs font-medium text-slate-600 dark:text-slate-400">
-                            <span className={cn("w-2 h-2 rounded-full inline-block", hasUnsavedChanges || unverifiedCount > 0 ? "bg-amber-500 animate-pulse" : "bg-emerald-500")} />
-                            {hasUnsavedChanges ? (
+                            <span
+                                className={cn(
+                                    "w-2 h-2 rounded-full inline-block",
+                                    hasUnsavedSessionChanges || hasHeaderSelectionChanges || unverifiedCount > 0
+                                        ? "bg-amber-500 animate-pulse"
+                                        : "bg-emerald-500"
+                                )}
+                            />
+                            {hasUnsavedSessionChanges || hasHeaderSelectionChanges ? (
                                 <span className="text-amber-600 font-semibold">Pending Save</span>
                             ) : unverifiedCount > 0 ? (
-                                <span>{unverifiedCount} session(s) pending</span>
+                                <span>{unverifiedCount} session(s) pending verify</span>
                             ) : (
                                 <span className="text-emerald-700 dark:text-emerald-400 font-semibold">Up to date</span>
                             )}
                         </div>
 
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-2 flex-wrap justify-end">
                             <Button
                                 size="sm"
                                 variant="secondary"
@@ -1341,47 +1428,92 @@ export function AttendanceSessionsDrawer({
                                 Close
                             </Button>
 
-                            {activeTab === "sessions" && hasUnsavedChanges && unverifiedCount > 0 && (
+                            {selectedDay !== "On Leave" && hasUnsavedSessionChanges && unverifiedCount > 0 && (
                                 <Button size="sm" variant="outline" className="h-9 px-3.5 rounded-xl text-xs font-semibold" onClick={handleSaveDraft} disabled={isBusy}>
                                     <Save className="w-3.5 h-3.5 mr-1" />
                                     Save Draft
                                 </Button>
                             )}
 
-                            {activeTab === "sessions" && draftSessions.length > 0 && (
-                                <Button
-                                    size="sm"
-                                    className={cn(
-                                        "h-9 px-5 rounded-xl font-bold text-xs shadow-md flex items-center gap-1.5",
-                                        allValidSessionsAlreadyVerified && !hasUnsavedChanges && !hasOpenSession
-                                            ? "bg-slate-100 dark:bg-slate-800 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30 shadow-none"
-                                            : "bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white"
-                                    )}
-                                    onClick={handleVerifyAllAndSave}
-                                    disabled={isBusy || (allValidSessionsAlreadyVerified && !hasUnsavedChanges && !hasOpenSession)}
-                                >
-                                    {batchUpdateMutation.isPending ? (
-                                        <>
-                                            <Loader2 className="w-4 h-4 animate-spin" />
-                                            Verifying...
-                                        </>
-                                    ) : allValidSessionsAlreadyVerified && !hasUnsavedChanges && !hasOpenSession ? (
-                                        <>
-                                            <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                                            All Verified
-                                        </>
-                                    ) : (
-                                        <>
-                                            <CheckCheck className="w-4 h-4" />
-                                            Verify All {unverifiedCount > 0 ? `(${unverifiedCount})` : ""}
-                                        </>
-                                    )}
-                                </Button>
-                            )}
+                            <Button
+                                size="sm"
+                                className={cn("h-9 px-4 rounded-xl font-bold text-xs shadow-md flex items-center gap-1.5", footerPrimaryClass)}
+                                onClick={handleFooterApproveClick}
+                                disabled={isBusy}
+                            >
+                                {isBusy ? (
+                                    <>
+                                        <Loader2 className="w-4 h-4 animate-spin" />
+                                        Saving...
+                                    </>
+                                ) : (
+                                    <>
+                                        <CheckCircle2 className="w-4 h-4" />
+                                        {footerPrimaryLabel}
+                                    </>
+                                )}
+                            </Button>
                         </div>
                     </div>
                 </SheetContent>
             </Sheet>
+
+            {/* Point 4: Warning Confirmation Dialog when Present Punches will be overwritten by Leave / Absent / Rejected */}
+            <Dialog
+                open={overrideWarningModal.isOpen}
+                onOpenChange={(open) => !open && setOverrideWarningModal((p) => ({ ...p, isOpen: false }))}
+            >
+                <DialogContent className="max-w-[460px] w-[95vw] p-0 overflow-hidden rounded-2xl shadow-2xl bg-white dark:bg-slate-950">
+                    <DialogHeader className="px-6 pt-5 pb-3 border-b bg-rose-50/70 dark:bg-rose-950/30">
+                        <div className="flex items-center gap-3">
+                            <div className="p-2.5 rounded-2xl bg-rose-500/15 text-rose-600 dark:text-rose-400">
+                                <AlertTriangle className="w-5 h-5" />
+                            </div>
+                            <div>
+                                <DialogTitle className="text-base font-bold text-rose-900 dark:text-rose-200">
+                                    Warning: Existing Present Attendance Found
+                                </DialogTitle>
+                                <DialogDescription className="text-xs text-rose-700/80 dark:text-rose-300/80">
+                                    Converting Present punch data requires confirmation
+                                </DialogDescription>
+                            </div>
+                        </div>
+                    </DialogHeader>
+                    <div className="px-6 py-4 space-y-3 text-xs">
+                        <p className="text-slate-700 dark:text-slate-300 leading-relaxed">
+                            This employee currently has <strong>{overrideWarningModal.sessionCount} recorded punch session(s)</strong> ({overrideWarningModal.workedHours} hrs). Changing this day to{" "}
+                            <strong className="text-rose-600 dark:text-rose-400">{overrideWarningModal.targetLabel}</strong> will exclude existing session hours (0.00h) and log a <strong>[System]</strong> audit remark.
+                        </p>
+                        <div className="space-y-1">
+                            <Label className="text-[11px] font-bold uppercase text-muted-foreground">Audit Remark / Reason</Label>
+                            <Input
+                                value={overrideWarningModal.reason}
+                                onChange={(e) => setOverrideWarningModal((p) => ({ ...p, reason: e.target.value }))}
+                                placeholder="e.g. Accidental punch, approved leave override..."
+                                className="h-8 text-xs"
+                            />
+                        </div>
+                    </div>
+                    <DialogFooter className="px-6 py-3 bg-slate-50/80 dark:bg-slate-900/50 border-t flex justify-end gap-2">
+                        <Button size="sm" variant="secondary" onClick={() => setOverrideWarningModal((p) => ({ ...p, isOpen: false }))}>
+                            Cancel
+                        </Button>
+                        <Button
+                            size="sm"
+                            variant="destructive"
+                            className="font-bold"
+                            onClick={() => {
+                                const cb = overrideWarningModal.onConfirm
+                                const reasonVal = overrideWarningModal.reason
+                                setOverrideWarningModal((p) => ({ ...p, isOpen: false }))
+                                cb(reasonVal)
+                            }}
+                        >
+                            Confirm Override & Save
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
 
             {/* Safety Confirmation Modal for Auto Punch-Out of Active Open Session */}
             <Dialog

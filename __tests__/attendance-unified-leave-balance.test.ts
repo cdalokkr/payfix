@@ -155,9 +155,96 @@ describe('Leave cycle windows, Option A LOP conversion, and out-of-area manual a
             working_hours: '9.00',
             status: 'verified',
         })
+        expect(res.sessions).toHaveLength(1)
         expect(res.session.remarks).toContain('[System] Manual attendance added by Admin User')
         expect(res.session.remarks).toContain('Noida client site')
         expect(inserted.some((i) => i.vals?.working_hours === '9.00')).toBe(true)
+    })
+
+    it('supports adding multiple sequential manual sessions and returns cumulative sessions', async () => {
+        mockDbWriteBuilders()
+        jest.mocked(SmartCache.getOfficeSettingsCached).mockResolvedValue({ off_days: [0] } as never)
+        jest.mocked(db.query.attendance.findFirst).mockResolvedValue({
+            id: 'att-multi-1',
+            profile_id: profileId,
+            date: '2026-11-30',
+        } as never)
+        jest.mocked(db.query.attendanceSessions.findMany)
+            .mockResolvedValueOnce([
+                {
+                    id: 'sess-1',
+                    check_in: new Date('2026-11-30T10:00:00+05:30'),
+                    check_out: new Date('2026-11-30T13:00:00+05:30'),
+                    working_hours: '3.00',
+                    status: 'verified',
+                    session_number: 1,
+                },
+            ] as never)
+            .mockResolvedValueOnce([
+                {
+                    id: 'sess-1',
+                    check_in: new Date('2026-11-30T10:00:00+05:30'),
+                    check_out: new Date('2026-11-30T13:00:00+05:30'),
+                    working_hours: '3.00',
+                    status: 'verified',
+                    session_number: 1,
+                },
+                {
+                    id: 'sess-2',
+                    check_in: new Date('2026-11-30T14:00:00+05:30'),
+                    check_out: new Date('2026-11-30T18:00:00+05:30'),
+                    working_hours: '4.00',
+                    status: 'verified',
+                    session_number: 2,
+                },
+            ] as never)
+
+        const res = await AttendanceService.addManualSession({
+            id: 'att-multi-1',
+            profileId,
+            date: '2026-11-30',
+            checkIn: '14:00',
+            checkOut: '18:00',
+            locationLabel: 'Client Site Visit',
+            verifyImmediately: true,
+            actorId,
+            actorName: 'Admin User',
+        })
+
+        expect(res.session).toMatchObject({
+            session_number: 2,
+            working_hours: '4.00',
+            status: 'verified',
+        })
+        expect(res.sessions).toHaveLength(2)
+        expect(res.attendance.working_hours).toBe('7.00')
+    })
+
+    it('tags [Prior present session(s) excluded] when converting present punches to Absent', async () => {
+        const { updated } = mockDbWriteBuilders()
+        jest.mocked(db.query.attendance.findFirst).mockResolvedValue({
+            id: 'att-present-1',
+            profile_id: profileId,
+            date: '2026-11-30',
+            check_in: new Date('2026-11-30T10:00:00+05:30'),
+            working_hours: '4.00',
+            status: 'pending',
+        } as never)
+
+        const result = await AttendanceService.markLeaveOrAbsent({
+            id: 'att-present-1',
+            profileId,
+            date: '2026-11-30',
+            mode: 'absent',
+            reason: 'Invalid remote login',
+            actorId,
+            actorName: 'Moderator Raj',
+        })
+
+        expect(result.outcome).toBe('absent')
+        expect(result.attendance.remarks).toContain('[Prior present session(s) excluded]')
+        expect(result.attendance.remarks).toContain('[System] Marked Absent (Without Pay) by Moderator Raj')
+        expect(updated.some((u) => u.vals?.status === 'rejected')).toBe(true)
     })
 
     it('uses remaining 0.5 Paid Leave and converts other 0.5 to Without Pay (Option A) when full day leave requested', async () => {

@@ -199,6 +199,18 @@ export function AdminAttendanceVerification() {
         onError: (error) => toast.error(error.message)
     })
 
+    // Keep open drawer synchronized with live refetched row data (e.g. sequential manual sessions)
+    const liveDrawerRecord = useMemo(() => {
+        if (!sessionsDialogRecord) return null
+        return (
+            attendance?.find(
+                (r) =>
+                    r.id === sessionsDialogRecord.id ||
+                    (r.profile_id === sessionsDialogRecord.profile_id && r.date === sessionsDialogRecord.date)
+            ) || sessionsDialogRecord
+        )
+    }, [attendance, sessionsDialogRecord])
+
     const handleExecuteBulkVerification = async () => {
         const { selectedIds, action } = bulkVerificationDialog
         if (selectedIds.length === 0 || !action) return
@@ -729,7 +741,7 @@ export function AdminAttendanceVerification() {
                         refetchAttendance()
                     }
                 }}
-                record={sessionsDialogRecord}
+                record={liveDrawerRecord}
                 initialTab={drawerInitialTab}
                 onSessionUpdated={() => {
                     utils.attendance.getAttendance.invalidate()
