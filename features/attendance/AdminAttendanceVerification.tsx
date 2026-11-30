@@ -5,10 +5,8 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { trpc } from "@/lib/trpc/client"
-import { Search, Loader2, FileText, Save, Clock as ClockIcon, CheckCircle2 as CheckCircleIcon, XCircle as XCircleIcon, CalendarMinus as CalendarMinusIcon, Upload, Users as UsersIcon, UserX as UserXIcon, LogIn as LogInIcon, LogOut as LogOutIcon, Fingerprint as FingerprintIcon, AlertCircle as AlertCircleIcon, Layers as LayersIcon } from "lucide-react"
+import { Search, Loader2, FileText, CheckCircle2 as CheckCircleIcon, XCircle as XCircleIcon, CalendarMinus as CalendarMinusIcon, Upload, UserX as UserXIcon, LogIn as LogInIcon, LogOut as LogOutIcon, Fingerprint as FingerprintIcon } from "lucide-react"
 import { toast } from "sonner"
-import { getEventBroadcaster } from "@/lib/events/event-broadcaster"
-import { Label } from "@/components/ui/label"
 import { CompactMetricCard } from "@/components/dashboard/compact-metric-card"
 import { cn } from "@/lib/utils"
 import { useSharedManagementChannel } from "@/hooks/use-shared-management-channel"
@@ -16,17 +14,13 @@ import { useProfile } from "@/lib/context/profile-context"
 
 import { createAttendanceColumns, getRecordDayType } from "./attendance-columns"
 import { DataTable } from "@/components/ui/data-table"
-import { ProfileInfoCell } from "@/components/dashboard/profile-info-cell"
 import { format } from "date-fns"
 import { DateRange } from "react-day-picker"
-import { generateCSV, generatePDF, downloadFile } from "@/lib/report-utils"
+import { generatePDF, downloadFile } from "@/lib/report-utils"
 import { AttendanceTableToolbar } from "./attendance-table-toolbar"
-import { AttendanceEditDialog } from "./attendance-edit-dialog"
-import { AttendanceSessionsDrawer } from "./attendance-sessions-drawer"
+import { AttendanceSessionsDrawer, type UnifiedDrawerTab } from "./attendance-sessions-drawer"
 import { BulkDailyUpload } from "./BulkDailyUpload"
 import { CardShell } from "./CardShell"
-import { Badge } from "@/components/ui/badge"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import {
     Dialog,
     DialogContent,
@@ -47,10 +41,9 @@ function calculateScheduledHours(checkIn: string, checkOut: string): number {
 export function AdminAttendanceVerification() {
     const [employeeFilter, setEmployeeFilter] = useState('all')
     const [searchQuery, setSearchQuery] = useState("")
-    const [isEditOpen, setIsEditOpen] = useState(false)
     const [isBulkUploadOpen, setIsBulkUploadOpen] = useState(false)
-    const [selectedRecord, setSelectedRecord] = useState<any>(null)
     const [sessionsDialogRecord, setSessionsDialogRecord] = useState<any>(null)
+    const [drawerInitialTab, setDrawerInitialTab] = useState<UnifiedDrawerTab | undefined>(undefined)
     const [rowSelection, setRowSelection] = useState<Record<string, boolean>>({})
     // Default to current date (IST) and all statuses for full logging visibility
     const [verificationFilter, setVerificationFilter] = useState('all')
@@ -88,23 +81,11 @@ export function AdminAttendanceVerification() {
         to: new Date()
     })
     const [mounted, setMounted] = useState(false)
-    const [verificationDialog, setVerificationDialog] = useState<{
-        isOpen: boolean;
-        record: any;
-        action: 'verified' | 'rejected' | null;
-        status: 'idle' | 'processing' | 'success' | 'error';
-        message?: string;
-    }>({
-        isOpen: false,
-        record: null,
-        action: null,
-        status: 'idle',
-    })
 
     const [bulkVerificationDialog, setBulkVerificationDialog] = useState<{
         isOpen: boolean;
         selectedIds: string[];
-        action: 'verified' | 'rejected' | null;
+        action: 'verified' | 'rejected' | 'absent' | null;
         status: 'idle' | 'processing' | 'success' | 'error';
         currentProgress: number;
         totalRecords: number;
@@ -209,36 +190,14 @@ export function AdminAttendanceVerification() {
         }
     })
 
-    const handleExecuteVerification = async () => {
-        if (!verificationDialog.record || !verificationDialog.action) return
-
-        setVerificationDialog(prev => ({ ...prev, status: 'processing' }))
-
-        try {
-            await verifyMutation.mutateAsync({
-                id: verificationDialog.record.id,
-                status: verificationDialog.action,
-                remarks: verificationDialog.record.remarks ?? undefined,
-                isHalfDay: verificationDialog.record.is_half_day ?? undefined,
-                isExtraShift: verificationDialog.record.is_extra_shift ?? undefined,
-                extraShiftType: verificationDialog.record.extra_shift_type ?? undefined
-            })
-
-            // Mark verification dialog as success immediately
-            setVerificationDialog(prev => ({ ...prev, status: 'success' }))
-
-            // Invalidate/refetch immediately in active mode so KPI metric cards update
-            await utils.attendance.getAttendance.invalidate()
+    const bulkMarkAbsentMutation = trpc.attendance.bulkMarkAbsent.useMutation({
+        onSuccess: () => {
+            setRowSelection({})
+            utils.attendance.getAttendance.invalidate()
             refetchAttendance()
-
-        } catch (error: any) {
-            setVerificationDialog(prev => ({
-                ...prev,
-                status: 'error',
-                message: error?.message || 'Something went wrong'
-            }))
-        }
-    }
+        },
+        onError: (error) => toast.error(error.message)
+    })
 
     const handleExecuteBulkVerification = async () => {
         const { selectedIds, action } = bulkVerificationDialog
@@ -250,32 +209,42 @@ export function AdminAttendanceVerification() {
         let successCount = 0
         let errorCount = 0
 
-        for (const id of selectedIds) {
-            const record = attendance?.find(r => r.id === id)
-            setBulkVerificationDialog(prev => ({
-                ...prev,
-                currentRecordName: record?.profile?.full_name || 'Unknown'
-            }))
-
+        if (action === 'absent') {
             try {
-                await verifyMutation.mutateAsync({
-                    id,
-                    status: action,
-                    remarks: record?.remarks ?? undefined,
-                    isHalfDay: record?.is_half_day ?? undefined,
-                    isExtraShift: record?.is_extra_shift ?? undefined,
-                    extraShiftType: record?.extra_shift_type ?? undefined
-                })
-                successCount++
+                await bulkMarkAbsentMutation.mutateAsync({ ids: selectedIds })
+                successCount = selectedIds.length
             } catch (err) {
-                console.error(`Failed to verify ${id}:`, err)
-                errorCount++
+                console.error('Failed to bulk mark absent:', err)
+                errorCount = selectedIds.length
             }
+        } else {
+            for (const id of selectedIds) {
+                const record = attendance?.find(r => r.id === id)
+                setBulkVerificationDialog(prev => ({
+                    ...prev,
+                    currentRecordName: record?.profile?.full_name || 'Unknown'
+                }))
 
-            setBulkVerificationDialog(prev => ({
-                ...prev,
-                currentProgress: prev.currentProgress + 1
-            }))
+                try {
+                    await verifyMutation.mutateAsync({
+                        id,
+                        status: action,
+                        remarks: record?.remarks ?? undefined,
+                        isHalfDay: record?.is_half_day ?? undefined,
+                        isExtraShift: record?.is_extra_shift ?? undefined,
+                        extraShiftType: record?.extra_shift_type ?? undefined
+                    })
+                    successCount++
+                } catch (err) {
+                    console.error(`Failed to verify ${id}:`, err)
+                    errorCount++
+                }
+
+                setBulkVerificationDialog(prev => ({
+                    ...prev,
+                    currentProgress: prev.currentProgress + 1
+                }))
+            }
         }
 
         // Sync/refresh immediately after all records complete
@@ -296,16 +265,6 @@ export function AdminAttendanceVerification() {
         }
         isBulkProcessingRef.current = false
     }
-
-    const manualUpdateMutation = trpc.attendance.manualUpdate.useMutation({
-        onSuccess: (data: any) => {
-            toast.success("Record updated successfully")
-            handleOpenChange(false)
-            utils.attendance.getAttendance.invalidate()
-            refetchAttendance()
-        },
-        onError: (error) => toast.error(error.message)
-    })
 
     // Report Downloading Logic
     const [isDownloading, setIsDownloading] = useState(false)
@@ -499,22 +458,12 @@ export function AdminAttendanceVerification() {
         })
     }, [searchFilteredAttendance, activeQuickFilter, verificationFilter, dayTypeFilter])
 
-    const handleEdit = useCallback((record: any) => {
-        setRowSelection({ [record.id]: true })
-        setSelectedRecord(record)
-        setIsEditOpen(true)
+    const handleOpenDrawer = useCallback((record: any, tab?: UnifiedDrawerTab) => {
+        setDrawerInitialTab(tab)
+        setSessionsDialogRecord(record)
     }, [])
 
-    const handleOpenChange = useCallback((open: boolean) => {
-        setIsEditOpen(open)
-        if (!open) {
-            setRowSelection({})
-            setSelectedRecord(null)
-            manualUpdateMutation.reset()
-        }
-    }, [manualUpdateMutation])
-
-    const handleBulkVerify = useCallback((action: 'verified' | 'rejected') => {
+    const handleBulkVerify = useCallback((action: 'verified' | 'rejected' | 'absent') => {
         const selectedIds = Object.keys(rowSelection).filter(id => rowSelection[id])
         if (selectedIds.length === 0) return
         setBulkVerificationDialog({
@@ -529,27 +478,13 @@ export function AdminAttendanceVerification() {
     }, [rowSelection])
 
     const columns = useMemo(() => createAttendanceColumns({
-        onVerify: (record) => {
-            setVerificationDialog({
-                isOpen: true,
-                record,
-                action: 'verified',
-                status: 'idle',
-            })
-        },
-        onReject: (record) => {
-            setVerificationDialog({
-                isOpen: true,
-                record,
-                action: 'rejected',
-                status: 'idle',
-            })
-        },
-        onEdit: handleEdit,
-        onViewSessions: (record) => setSessionsDialogRecord(record),
-        isVerifying: false, // Dialog handles its own loading status
+        onVerify: (record) => handleOpenDrawer(record, 'sessions'),
+        onReject: (record) => handleOpenDrawer(record, 'day'),
+        onEdit: (record) => handleOpenDrawer(record, 'day'),
+        onViewSessions: (record, tab) => handleOpenDrawer(record, tab),
+        isVerifying: false,
         scheduledHoursMap
-    }), [scheduledHoursMap, handleEdit])
+    }), [scheduledHoursMap, handleOpenDrawer])
 
     const getRowId = useCallback((row: any) => row.id, [])
 
@@ -774,6 +709,7 @@ export function AdminAttendanceVerification() {
                                 uniqueDates={uniqueDates}
                                 onBulkVerify={() => handleBulkVerify('verified')}
                                 onBulkReject={() => handleBulkVerify('rejected')}
+                                onBulkMarkAbsent={() => handleBulkVerify('absent')}
                                 isBulkUpdating={bulkVerificationDialog.status === 'processing'}
                                 stats={stats}
                                 onDownload={handleDownloadReport}
@@ -789,35 +725,15 @@ export function AdminAttendanceVerification() {
                 onOpenChange={(open) => {
                     if (!open) {
                         setSessionsDialogRecord(null)
+                        setDrawerInitialTab(undefined)
                         refetchAttendance()
                     }
                 }}
                 record={sessionsDialogRecord}
+                initialTab={drawerInitialTab}
                 onSessionUpdated={() => {
                     utils.attendance.getAttendance.invalidate()
                     refetchAttendance()
-                }}
-            />
-
-            <AttendanceEditDialog
-                isOpen={isEditOpen}
-                onOpenChange={handleOpenChange}
-                record={selectedRecord}
-                isSaving={manualUpdateMutation.isPending}
-                isSuccess={manualUpdateMutation.isSuccess}
-                onSave={(data) => {
-                    manualUpdateMutation.mutate({
-                        id: selectedRecord.id,
-                        checkIn: data.checkIn,
-                        checkOut: data.checkOut,
-                        status: data.status,
-                        dayType: data.dayType,
-                        remarks: data.remarks,
-                        isHalfDay: data.isHalfDay,
-                        isExtraDay: data.isExtraDay,
-                        isExtraShift: data.isExtraShift,
-                        extraShiftType: data.extraShiftType
-                    })
                 }}
             />
 
@@ -830,282 +746,6 @@ export function AdminAttendanceVerification() {
                     }
                 }}
             />
-
-            <Dialog 
-                open={verificationDialog.isOpen} 
-                onOpenChange={(open) => {
-                    if (verificationDialog.status === 'processing') return
-                    setVerificationDialog(prev => ({ ...prev, isOpen: open }))
-                    if (!open) {
-                        refetchAttendance()
-                    }
-                }}
-            >
-                <DialogContent className="max-w-[520px] w-[95vw] sm:w-full max-h-[90vh] flex flex-col p-0 overflow-hidden rounded-2xl shadow-2xl border border-slate-200/80 dark:border-slate-800/80 bg-white dark:bg-slate-950">
-                    <DialogHeader className="shrink-0 px-5 pt-4 pb-3 border-b border-slate-100 dark:border-slate-800/60 bg-slate-50/50 dark:bg-slate-900/30">
-                        <DialogTitle className="text-base font-bold flex items-center gap-2">
-                            <div className={cn("p-1.5 rounded-xl shadow-sm", verificationDialog.action === 'verified' ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-500" : "bg-rose-500/10 text-rose-600 dark:text-rose-500")}>
-                                {verificationDialog.action === 'verified' ? <CheckCircleIcon className="w-4 h-4" /> : <XCircleIcon className="w-4 h-4" />}
-                            </div>
-                            {verificationDialog.action === 'verified' ? 'Verify Attendance Record' : 'Reject Attendance Record'}
-                        </DialogTitle>
-                        <DialogDescription className="text-xs font-medium text-muted-foreground ml-9 mt-0.5">
-                            Please review the employee details below to proceed.
-                        </DialogDescription>
-                    </DialogHeader>
-
-                    {verificationDialog.record && (
-                        <div className="flex-1 min-h-0 overflow-y-auto px-5 py-4 space-y-3.5 custom-scrollbar">
-                            {/* Employee Card */}
-                            <div className="flex items-center gap-3 p-2 rounded-xl bg-gradient-to-r from-slate-50 to-white dark:from-slate-900/80 dark:to-slate-900/40 border border-slate-200/60 dark:border-slate-800/80 shadow-sm transition-all hover:shadow-md">
-                                <ProfileInfoCell profile={verificationDialog.record.profile} />
-                            </div>
-
-                            {/* Attendance details grid */}
-                            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs">
-                                <div className="p-2.5 rounded-xl border border-slate-200/60 dark:border-slate-800/60 bg-white/50 dark:bg-slate-950/50 backdrop-blur-sm shadow-[0_2px_10px_-3px_rgba(6,81,237,0.05)] flex flex-col justify-center">
-                                    <span className="text-[10px] font-semibold tracking-wider uppercase text-muted-foreground mb-0.5">Date</span>
-                                    <span className="font-bold text-slate-800 dark:text-slate-200 text-[12px]">
-                                        {format(new Date(verificationDialog.record.date), 'MMM dd, yyyy')}
-                                    </span>
-                                </div>
-                                <div className="p-2.5 rounded-xl border border-slate-200/60 dark:border-slate-800/60 bg-white/50 dark:bg-slate-950/50 backdrop-blur-sm shadow-[0_2px_10px_-3px_rgba(6,81,237,0.05)] flex flex-col justify-center">
-                                    <span className="text-[10px] font-semibold tracking-wider uppercase text-muted-foreground mb-0.5">Current Status</span>
-                                    <Badge variant="secondary" className="w-max capitalize font-bold text-[9px] tracking-tight px-2 py-0.5 border-none bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
-                                        {verificationDialog.record.status}
-                                    </Badge>
-                                </div>
-                                <div className="p-2.5 rounded-xl border border-slate-200/60 dark:border-slate-800/60 bg-white/50 dark:bg-slate-950/50 backdrop-blur-sm shadow-[0_2px_10px_-3px_rgba(6,81,237,0.05)] flex flex-col justify-center col-span-2 sm:col-span-1">
-                                    <span className="text-[10px] font-semibold tracking-wider uppercase text-muted-foreground mb-0.5">Credited Work</span>
-                                    <span className="font-black text-primary text-sm">
-                                        {verificationDialog.record.working_hours 
-                                            ? `${Number(verificationDialog.record.working_hours).toFixed(2)} hrs` 
-                                            : '0.00 hrs'}
-                                    </span>
-                                </div>
-                            </div>
-
-                            {/* Multi-Session Breakdown List */}
-                            {verificationDialog.record.sessions && verificationDialog.record.sessions.length > 0 ? (
-                                <div className="p-3 rounded-xl border border-slate-200/70 dark:border-slate-800/70 bg-slate-50/50 dark:bg-slate-900/40 space-y-2">
-                                    <div className="flex items-center justify-between">
-                                        <span className="text-[11px] font-extrabold text-foreground flex items-center gap-1.5">
-                                            <ClockIcon className="w-3.5 h-3.5 text-primary" />
-                                            Day Sessions ({verificationDialog.record.sessions.length})
-                                        </span>
-                                        <span className="text-[10px] font-semibold text-muted-foreground">
-                                            {verificationDialog.record.current_session_status === 'checked_in' ? (
-                                                <span className="text-emerald-600 font-bold animate-pulse">● Active Session</span>
-                                            ) : (
-                                                <span>All Punches Recorded</span>
-                                            )}
-                                        </span>
-                                    </div>
-
-                                    <div className="max-h-48 overflow-y-auto space-y-1.5 pr-0.5">
-                                        {verificationDialog.record.sessions.map((sess: any, idx: number) => {
-                                            const isRejected = sess.status === 'rejected'
-                                            const isVerified = sess.status === 'verified'
-                                            const isActive = sess.status === 'active' || (!sess.check_out && verificationDialog.record.current_session_status === 'checked_in')
-                                            const sIn = sess.check_in ? format(new Date(sess.check_in), 'hh:mm:ss a') : '--:--'
-                                            const sOut = sess.check_out ? format(new Date(sess.check_out), 'hh:mm:ss a') : (isActive ? 'Active' : '--:--')
-                                            const sHours = sess.working_hours ? `${Number(sess.working_hours).toFixed(2)}h` : (isActive ? 'In Progress' : '--')
-
-                                            return (
-                                                <div 
-                                                    key={sess.id || idx}
-                                                    className={cn(
-                                                        "p-2 rounded-lg border text-xs flex items-center justify-between transition-all",
-                                                        isRejected
-                                                            ? "bg-rose-500/5 border-rose-500/30 text-rose-800 dark:text-rose-300"
-                                                            : isVerified
-                                                            ? "bg-emerald-500/5 border-emerald-500/30"
-                                                            : isActive
-                                                            ? "bg-sky-500/5 border-sky-500/30"
-                                                            : "bg-white dark:bg-slate-950 border-slate-200/80 dark:border-slate-800/80"
-                                                    )}
-                                                >
-                                                    <div className="flex items-center gap-2">
-                                                        <span className="font-extrabold text-[11px] text-foreground">
-                                                            #{sess.session_number || idx + 1}
-                                                        </span>
-                                                        <div className="flex items-center gap-1 text-[11px]">
-                                                            <span className="text-emerald-700 dark:text-emerald-400 font-semibold">{sIn}</span>
-                                                            <span className="text-muted-foreground">→</span>
-                                                            <span className={cn(
-                                                                "font-semibold",
-                                                                sess.check_out ? "text-amber-700 dark:text-amber-400" : "text-sky-600 italic"
-                                                            )}>{sOut}</span>
-                                                        </div>
-                                                    </div>
-
-                                                    <div className="flex items-center gap-1.5">
-                                                        <span className={cn(
-                                                            "text-[10px] font-bold",
-                                                            isRejected ? "line-through text-muted-foreground" : "text-foreground"
-                                                        )}>
-                                                            {sHours}
-                                                        </span>
-
-                                                        {isRejected ? (
-                                                            <Badge variant="destructive" className="text-[8px] py-0 px-1.5 h-3.5 uppercase">Rejected (0h)</Badge>
-                                                        ) : isVerified ? (
-                                                            <Badge className="bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border-emerald-500/30 text-[8px] py-0 px-1.5 h-3.5 uppercase font-bold">Verified</Badge>
-                                                        ) : isActive ? (
-                                                            <Badge className="bg-sky-500/20 text-sky-700 dark:text-sky-300 border-sky-500/30 text-[8px] py-0 px-1.5 h-3.5 uppercase font-bold">Active</Badge>
-                                                        ) : (
-                                                            <Badge variant="secondary" className="text-[8px] py-0 px-1.5 h-3.5 uppercase font-semibold">Done</Badge>
-                                                        )}
-                                                    </div>
-                                                </div>
-                                            )
-                                        })}
-                                    </div>
-
-                                    {/* Clarification note */}
-                                    {verificationDialog.record.sessions.some((s: any) => s.status === 'rejected') && (
-                                        <p className="text-[10px] text-rose-600 dark:text-rose-400 font-medium pt-1">
-                                            ⚠️ Rejected sessions remain excluded (0 hrs) and will not be credited.
-                                        </p>
-                                    )}
-                                </div>
-                            ) : (
-                                /* Fallback for legacy single punch */
-                                <div className="grid grid-cols-2 gap-2 text-xs">
-                                    <div className="p-2 rounded-lg border bg-white/50 dark:bg-slate-950/50">
-                                        <span className="text-[10px] font-semibold uppercase text-muted-foreground block">Clock In</span>
-                                        <span className="font-bold text-emerald-600 text-xs">
-                                            {verificationDialog.record.check_in ? format(new Date(verificationDialog.record.check_in), 'hh:mm a') : '—'}
-                                        </span>
-                                    </div>
-                                    <div className="p-2 rounded-lg border bg-white/50 dark:bg-slate-950/50">
-                                        <span className="text-[10px] font-semibold uppercase text-muted-foreground block">Clock Out</span>
-                                        <span className="font-bold text-amber-600 text-xs">
-                                            {verificationDialog.record.check_out ? format(new Date(verificationDialog.record.check_out), 'hh:mm a') : '—'}
-                                        </span>
-                                    </div>
-                                </div>
-                            )}
-
-                            {/* Shift Assignment & Extra Shift Selection */}
-                            {verificationDialog.action === 'verified' && verificationDialog.status === 'idle' && (
-                                <div className="p-3 rounded-xl border border-slate-200/70 dark:border-slate-800/70 bg-slate-50/50 dark:bg-slate-900/40 space-y-2">
-                                    <div className="flex items-center justify-between">
-                                        <Label className="text-[11px] font-bold text-foreground">
-                                            Shift Assignment / Duty Type
-                                        </Label>
-                                        {verificationDialog.record.is_extra_shift && (
-                                            <Badge variant="outline" className="text-[9px] bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/30 font-bold">
-                                                {verificationDialog.record.extra_shift_type === 'half' ? 'Extra Shift (Half)' : 'Extra Shift (Full)'}
-                                            </Badge>
-                                        )}
-                                    </div>
-                                    <Select
-                                        value={
-                                            verificationDialog.record.is_extra_shift
-                                                ? (verificationDialog.record.extra_shift_type === 'half' ? 'extra_half' : 'extra_full')
-                                                : (verificationDialog.record.is_half_day ? 'half_day' : 'regular')
-                                        }
-                                        onValueChange={(val) => {
-                                            setVerificationDialog(prev => ({
-                                                ...prev,
-                                                record: {
-                                                    ...prev.record,
-                                                    is_extra_shift: val === 'extra_full' || val === 'extra_half',
-                                                    extra_shift_type: val === 'extra_full' ? 'full' : (val === 'extra_half' ? 'half' : null),
-                                                    is_half_day: val === 'half_day',
-                                                }
-                                            }))
-                                        }}
-                                    >
-                                        <SelectTrigger className="h-9 text-xs bg-white dark:bg-slate-950">
-                                            <SelectValue placeholder="Select Shift Duty Type" />
-                                        </SelectTrigger>
-                                        <SelectContent>
-                                            <SelectItem value="regular">Regular Duty (Standard Shift)</SelectItem>
-                                            <SelectItem value="half_day">Half Day Duty</SelectItem>
-                                            <SelectItem value="extra_full">⚡ Extra Shift (Full Day Overtime)</SelectItem>
-                                            <SelectItem value="extra_half">⚡ Extra Shift (Half Day Overtime)</SelectItem>
-                                        </SelectContent>
-                                    </Select>
-                                </div>
-                            )}
-
-                            {/* Remarks / Leaves status */}
-                            {verificationDialog.record.remarks && (
-                                <div className="p-2.5 rounded-xl bg-orange-500/10 border border-orange-500/20 shadow-sm transition-all hover:shadow-md">
-                                    <span className="text-[10px] font-bold tracking-wider uppercase text-orange-600 dark:text-orange-500 block mb-1">Remarks / Request Status</span>
-                                    <span className="text-slate-700 dark:text-slate-200 font-medium text-xs">
-                                        {verificationDialog.record.remarks}
-                                    </span>
-                                </div>
-                            )}
-
-                            {/* Process status details with spinner */}
-                            {verificationDialog.status === 'processing' && (
-                                <div className="flex flex-col items-center justify-center py-3 space-y-2">
-                                    <Loader2 className="h-6 w-6 animate-spin text-primary" />
-                                    <span className="text-xs font-semibold text-muted-foreground animate-pulse">
-                                        Updating records...
-                                    </span>
-                                </div>
-                            )}
-
-                            {verificationDialog.status === 'success' && (
-                                <div className="flex flex-col items-center justify-center py-3 space-y-1.5 text-emerald-650 dark:text-emerald-500">
-                                    <CheckCircleIcon className="h-8 w-8 text-emerald-500" />
-                                    <span className="text-sm font-bold text-emerald-600 dark:text-emerald-500">
-                                        Successfully {verificationDialog.action === 'verified' ? 'Approved & Verified' : 'Rejected'}!
-                                    </span>
-                                    <span className="text-[10px] text-muted-foreground text-center">
-                                        The table has been updated in the background.
-                                    </span>
-                                </div>
-                            )}
-
-                            {verificationDialog.status === 'error' && (
-                                <div className="flex flex-col items-center justify-center py-3 space-y-1.5 text-rose-650 dark:text-rose-500">
-                                    <XCircleIcon className="h-8 w-8 text-rose-500" />
-                                    <span className="text-sm font-bold text-rose-600 dark:text-rose-500">Failed to update</span>
-                                    <span className="text-[10px] text-muted-foreground text-center">
-                                        {verificationDialog.message}
-                                    </span>
-                                </div>
-                            )}
-                        </div>
-                    )}
-
-                    <div className="shrink-0 px-5 py-3 border-t border-slate-100 dark:border-slate-800/60 bg-slate-50/50 dark:bg-slate-900/30 flex flex-col-reverse sm:flex-row justify-end gap-2 rounded-b-2xl">
-                        {verificationDialog.status === 'idle' ? (
-                            <>
-                                <Button 
-                                    className="w-full sm:w-auto h-8 text-xs font-medium"
-                                    variant="outline" 
-                                    onClick={() => setVerificationDialog(prev => ({ ...prev, isOpen: false }))}
-                                >
-                                    Cancel
-                                </Button>
-                                <Button 
-                                    className="w-full sm:w-auto h-8 text-xs font-bold shadow-md"
-                                    variant={verificationDialog.action === 'verified' ? 'default' : 'destructive'}
-                                    onClick={() => handleExecuteVerification()}
-                                >
-                                    {verificationDialog.action === 'verified' ? 'Final Verify All Sessions' : 'Confirm Reject'}
-                                </Button>
-                            </>
-                        ) : (
-                            <Button 
-                                className="w-full sm:w-auto h-8 text-xs"
-                                variant="secondary" 
-                                disabled={verificationDialog.status === 'processing'}
-                                onClick={() => setVerificationDialog(prev => ({ ...prev, isOpen: false }))}
-                            >
-                                Close
-                            </Button>
-                        )}
-                    </div>
-                </DialogContent>
-            </Dialog>
 
             <Dialog 
                 open={bulkVerificationDialog.isOpen} 
@@ -1123,7 +763,11 @@ export function AdminAttendanceVerification() {
                             <div className={cn("p-1.5 rounded-xl shadow-sm", bulkVerificationDialog.action === 'verified' ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-500" : "bg-rose-500/10 text-rose-600 dark:text-rose-500")}>
                                 {bulkVerificationDialog.action === 'verified' ? <CheckCircleIcon className="w-4 h-4" /> : <XCircleIcon className="w-4 h-4" />}
                             </div>
-                            {bulkVerificationDialog.action === 'verified' ? 'Bulk Verify Attendance' : 'Bulk Reject Attendance'}
+                            {bulkVerificationDialog.action === 'verified'
+                                ? 'Bulk Verify Attendance'
+                                : bulkVerificationDialog.action === 'absent'
+                                    ? 'Bulk Mark Absent (Without Pay)'
+                                    : 'Bulk Reject Attendance'}
                         </DialogTitle>
                         <DialogDescription className="text-xs font-medium text-muted-foreground ml-9 mt-0.5">
                             You have selected {bulkVerificationDialog.totalRecords} record(s) for bulk processing.
@@ -1134,7 +778,7 @@ export function AdminAttendanceVerification() {
                         {bulkVerificationDialog.status === 'idle' && (
                             <div className="p-3 rounded-xl bg-gradient-to-r from-slate-50 to-white dark:from-slate-900 dark:to-slate-900/50 border border-slate-200/80 dark:border-slate-800/80 shadow-sm transition-all hover:shadow-md">
                                 <span className="font-bold text-slate-800 dark:text-slate-200 text-xs">
-                                    Are you sure you want to {bulkVerificationDialog.action === 'verified' ? 'approve and verify' : 'reject'} {bulkVerificationDialog.totalRecords} selected record(s)?
+                                    Are you sure you want to {bulkVerificationDialog.action === 'verified' ? 'approve and verify' : bulkVerificationDialog.action === 'absent' ? 'mark absent (Without Pay)' : 'reject'} {bulkVerificationDialog.totalRecords} selected record(s)?
                                 </span>
                                 <p className="text-[11px] text-muted-foreground mt-1.5 font-medium">
                                     This action will process each record and update the logs accordingly.
@@ -1202,7 +846,11 @@ export function AdminAttendanceVerification() {
                                     variant={bulkVerificationDialog.action === 'verified' ? 'default' : 'destructive'}
                                     onClick={() => handleExecuteBulkVerification()}
                                 >
-                                    {bulkVerificationDialog.action === 'verified' ? 'Approve & Verify' : 'Confirm Reject'}
+                                    {bulkVerificationDialog.action === 'verified'
+                                        ? 'Approve & Verify'
+                                        : bulkVerificationDialog.action === 'absent'
+                                            ? 'Confirm Mark Absent'
+                                            : 'Confirm Reject'}
                                 </Button>
                             </>
                         ) : (

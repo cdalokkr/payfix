@@ -303,6 +303,10 @@ export const officeSettings = pgTable('office_settings', {
     payslip_enabled: boolean('payslip_enabled').notNull().default(true),
     pf_enabled: boolean('pf_enabled').notNull().default(false),
     esi_enabled: boolean('esi_enabled').notNull().default(false),
+    annual_paid_leaves: numeric('annual_paid_leaves', { precision: 5, scale: 1 }).notNull().default('18'),
+    leave_structure: jsonb('leave_structure')
+        .$type<{ resetCycle: 'calendar_year' | 'financial_year'; types: Record<string, number> }>()
+        .default({ resetCycle: 'calendar_year', types: { Casual: 6, Sick: 6, Earned: 6 } }),
     updated_at: timestamp('updated_at', { withTimezone: true }).defaultNow(),
 });
 
@@ -323,6 +327,11 @@ export const employeeSettings = pgTable('employee_settings', {
     custom_check_out: text('custom_check_out'),
     biometric_device_user_id: text('biometric_device_user_id'),
     face_vector: jsonb('face_vector'),
+    annual_paid_leaves_override: numeric('annual_paid_leaves_override', { precision: 5, scale: 1 }),
+    leave_structure_override: jsonb('leave_structure_override').$type<{
+        resetCycle?: 'calendar_year' | 'financial_year';
+        types?: Record<string, number>;
+    } | null>(),
     updated_at: timestamp('updated_at', { withTimezone: true }).defaultNow(),
 });
 

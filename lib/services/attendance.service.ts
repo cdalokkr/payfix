@@ -8,6 +8,7 @@ import { differenceInMinutes } from 'date-fns'
 
 import { tenantStorage } from '@/lib/tenant/store'
 import { consumeAttendanceProof } from '@/lib/biometric-attendance-proof'
+import { LeaveBalanceService } from '@/lib/services/leave-balance.service'
 
 // ─ One-time flag per tenant schema — skips repeated CREATE TABLE IF NOT EXISTS round-trips
 const _attendanceSchemaEnsured = new Set<string>()
@@ -1674,33 +1675,62 @@ export class AttendanceService {
         if (isAbsentRequest) {
             updateData.check_in = null
             updateData.check_out = null
+            updateData.first_check_in = null
+            updateData.last_check_out = null
+            updateData.working_hours = '0.00'
+            updateData.extra_hours = '0'
+            updateData.total_sessions = 0
+            updateData.current_session_status = 'checked_out'
             updateData.status = 'absent'
             updateData.is_half_day = false
-            if (remarks) updateData.remarks = remarks
+            updateData.is_extra_shift = false
+            updateData.extra_shift_type = null
+            updateData.remarks = remarks || `[System] Marked Absent by ${updaterName} (${getLocalTimeIST12Hour()} IST)`
         } else {
             if (checkIn !== undefined) {
                 if (!checkIn) {
                     updateData.check_in = null
+                    updateData.first_check_in = null
                 } else {
                     const parts = checkIn.split(':')
                     const h = parts[0].padStart(2, '0')
                     const m = (parts[1] || '00').padStart(2, '0')
-                    updateData.check_in = new Date(`${recordDate}T${h}:${m}:00+05:30`)
+                    const s = (parts[2] || '00').padStart(2, '0')
+                    const inDt = new Date(`${recordDate}T${h}:${m}:${s}+05:30`)
+                    updateData.check_in = inDt
+                    updateData.first_check_in = inDt
                 }
             }
 
             if (checkOut !== undefined) {
                 if (!checkOut) {
                     updateData.check_out = null
+                    updateData.last_check_out = null
                 } else {
                     const parts = checkOut.split(':')
                     const h = parts[0].padStart(2, '0')
                     const m = (parts[1] || '00').padStart(2, '0')
-                    updateData.check_out = new Date(`${recordDate}T${h}:${m}:00+05:30`)
+                    const s = (parts[2] || '00').padStart(2, '0')
+                    const outDt = new Date(`${recordDate}T${h}:${m}:${s}+05:30`)
+                    updateData.check_out = outDt
+                    updateData.last_check_out = outDt
                 }
             }
 
-            if (status) updateData.status = status
+            if (updateData.check_in && updateData.check_out) {
+                const diffHours = Math.max(0, (updateData.check_out.getTime() - updateData.check_in.getTime()) / (1000 * 60 * 60))
+                updateData.working_hours = diffHours.toFixed(2)
+                updateData.current_session_status = 'checked_out'
+            } else if (updateData.check_in && !updateData.check_out) {
+                updateData.current_session_status = 'checked_in'
+            }
+
+            if (status) {
+                updateData.status = status
+                if (status === 'verified' || status === 'rejected') {
+                    updateData.verified_by = updatedBy
+                }
+            }
             if (isHalfDay !== undefined) updateData.is_half_day = isHalfDay
             if (remarks) updateData.remarks = remarks
         }
@@ -1785,6 +1815,42 @@ export class AttendanceService {
 
         if (!data) throwAppError('DATABASE_ERROR', 'Failed to update attendance record')
 
+        // Keep attendance_sessions synchronized so Unified Drawer always reflects manual edits/adds
+        if (isAbsentRequest) {
+            await db.update(attendanceSessions).set({
+                status: 'rejected',
+                remarks: `[System] Rejected automatically: Day marked Absent by ${updaterName}`,
+                updated_at: new Date(),
+            }).where(eq(attendanceSessions.attendance_id, data.id))
+        } else if (data.check_in) {
+            const existingSessions = await db.query.attendanceSessions.findMany({
+                where: eq(attendanceSessions.attendance_id, data.id),
+                orderBy: [attendanceSessions.session_number],
+            })
+            const sessionStatus = data.status === 'verified'
+                ? 'verified'
+                : data.status === 'rejected'
+                    ? 'rejected'
+                    : data.check_out ? 'completed' : 'active'
+
+            if (existingSessions.length === 0) {
+                await db.insert(attendanceSessions).values({
+                    attendance_id: data.id,
+                    profile_id: data.profile_id,
+                    date: data.date,
+                    session_number: 1,
+                    check_in: data.check_in,
+                    check_out: data.check_out || null,
+                    working_hours: data.working_hours ? String(data.working_hours) : null,
+                    source: 'manual',
+                    status: sessionStatus,
+                    checkin_location_name: 'Manual Admin Entry',
+                    remarks: data.remarks || `[System] Manual attendance entry added by ${updaterName}`,
+                })
+                await db.update(attendance).set({ total_sessions: 1 }).where(eq(attendance.id, data.id))
+            }
+        }
+
         // Sync leaves table state
         const matchingLeaves = await db.query.leaves.findMany({
             where: and(
@@ -1830,6 +1896,559 @@ export class AttendanceService {
         })
 
         return data
+    }
+
+    /**
+     * Resolve or create a concrete attendance row for a real ID or virtual_<profileId>_<date> row.
+     */
+    private static async resolveOrCreateRecord({
+        id,
+        profileId,
+        date,
+        initialStatus = 'pending',
+        initialRemarks = 'System generated',
+    }: {
+        id: string
+        profileId?: string
+        date?: string
+        initialStatus?: string
+        initialRemarks?: string
+    }) {
+        if (id && !id.startsWith('virtual_')) {
+            const existing = await db.query.attendance.findFirst({ where: eq(attendance.id, id) })
+            if (!existing) throwAppError('NOT_FOUND', 'Attendance record not found')
+            return existing
+        }
+
+        let targetProfileId = profileId || ''
+        let targetDate = date || ''
+        if (id?.startsWith('virtual_')) {
+            const parts = id.split('_')
+            targetProfileId = parts[1] || targetProfileId
+            targetDate = parts[2] || targetDate
+        }
+        if (!targetProfileId || !targetDate) {
+            throwAppError('VALIDATION_FAILED', 'Employee profileId and date are required')
+        }
+
+        const existing = await db.query.attendance.findFirst({
+            where: and(eq(attendance.profile_id, targetProfileId), eq(attendance.date, targetDate)),
+        })
+        if (existing) return existing
+
+        const [settings, closures, allLocations] = await Promise.all([
+            SmartCache.getOfficeSettingsCached(),
+            SmartCache.getOfficeClosuresCached(),
+            SmartCache.getOfficeLocationsCached(),
+        ])
+        const recent = await db.query.attendance.findFirst({
+            where: and(eq(attendance.profile_id, targetProfileId), isNotNull(attendance.location_id)),
+            columns: { location_id: true },
+        })
+        const empLocation = recent?.location_id
+            ? allLocations.find((l: any) => l.id === recent.location_id)
+            : (allLocations.length === 1 ? allLocations[0] : null)
+
+        const offDays = (empLocation?.off_days && empLocation.off_days.length > 0)
+            ? empLocation.off_days
+            : (settings?.off_days || [0])
+        const dayOfWeek = getWeekdayFromYYYYMMDD(targetDate)
+        const isOffDay = offDays.includes(dayOfWeek)
+        const isHoliday = closures?.some((c: any) =>
+            c.date === targetDate && (!c.location_id || (empLocation && c.location_id === empLocation.id))
+        )
+
+        const [inserted] = await db.insert(attendance).values({
+            profile_id: targetProfileId,
+            date: targetDate,
+            location_id: empLocation?.id || null,
+            status: initialStatus,
+            remarks: initialRemarks,
+            source: 'manual',
+            is_extra_day: Boolean(isOffDay || isHoliday),
+            updated_at: new Date(),
+        }).returning()
+        return inserted
+    }
+
+    /**
+     * Recalculate parent attendance working hours & boundaries strictly from non-rejected sessions.
+     */
+    private static async recalculateParentFromSessions(attendanceId: string) {
+        const allSessions = await db.query.attendanceSessions.findMany({
+            where: eq(attendanceSessions.attendance_id, attendanceId),
+            orderBy: [attendanceSessions.session_number],
+        })
+        const validSessions = allSessions.filter(s => s.status !== 'rejected')
+        const totalMinutes = validSessions.reduce((acc, s) => {
+            return acc + (s.working_hours ? Math.round(Number(s.working_hours) * 60) : 0)
+        }, 0)
+
+        let firstCheckIn: Date | null = null
+        let lastCheckOut: Date | null = null
+        let hasActiveOpen = false
+
+        if (validSessions.length > 0) {
+            const byIn = [...validSessions].sort((a, b) => new Date(a.check_in).getTime() - new Date(b.check_in).getTime())
+            firstCheckIn = byIn[0].check_in
+            const withOut = validSessions.filter(s => s.check_out)
+            if (withOut.length > 0) {
+                const byOut = [...withOut].sort((a, b) => new Date(b.check_out!).getTime() - new Date(a.check_out!).getTime())
+                lastCheckOut = byOut[0].check_out
+            }
+            hasActiveOpen = validSessions.some(s => !s.check_out)
+        }
+
+        const [updated] = await db.update(attendance).set({
+            working_hours: (totalMinutes / 60).toFixed(2),
+            check_in: firstCheckIn,
+            check_out: hasActiveOpen ? null : lastCheckOut,
+            first_check_in: firstCheckIn,
+            last_check_out: lastCheckOut,
+            total_sessions: validSessions.length,
+            current_session_status: hasActiveOpen ? 'checked_in' : 'checked_out',
+            updated_at: new Date(),
+        }).where(eq(attendance.id, attendanceId)).returning()
+
+        return { updated, allSessions }
+    }
+
+    /**
+     * Add a manual attendance session (e.g., Out-of-Area / Field Work) with system-generated audit remarks.
+     */
+    static async addManualSession({
+        id,
+        profileId,
+        date,
+        checkIn,
+        checkOut,
+        dayType,
+        isHalfDay,
+        isExtraDay,
+        isExtraShift,
+        extraShiftType,
+        verifyImmediately = true,
+        locationLabel,
+        remarks,
+        actorId,
+        actorName,
+    }: {
+        id: string
+        profileId?: string
+        date?: string
+        checkIn: string
+        checkOut?: string | null
+        dayType?: string
+        isHalfDay?: boolean
+        isExtraDay?: boolean
+        isExtraShift?: boolean
+        extraShiftType?: 'full' | 'half' | null
+        verifyImmediately?: boolean
+        locationLabel?: string
+        remarks?: string
+        actorId: string
+        actorName: string
+    }) {
+        const reasonText = remarks?.trim() || locationLabel?.trim() || 'Out-of-Area / Field Work Duty'
+        const systemRemark = reasonText.startsWith('[System]')
+            ? reasonText
+            : `[System] Manual attendance added by ${actorName} (${getLocalTimeIST12Hour()} IST) — ${reasonText}`
+
+        const parent = await this.resolveOrCreateRecord({
+            id,
+            profileId,
+            date,
+            initialStatus: verifyImmediately ? 'verified' : 'pending',
+            initialRemarks: systemRemark,
+        })
+
+        const parseISTTime = (val: string) => {
+            if (val.includes('T')) return new Date(val)
+            const parts = val.trim().split(':')
+            const h = parts[0].padStart(2, '0')
+            const m = (parts[1] || '00').padStart(2, '0')
+            const s = (parts[2] || '00').padStart(2, '0')
+            return new Date(`${parent.date}T${h}:${m}:${s}+05:30`)
+        }
+
+        const checkInDate = parseISTTime(checkIn)
+        const checkOutDate = checkOut && checkOut.trim() ? parseISTTime(checkOut) : null
+        if (Number.isNaN(checkInDate.getTime())) {
+            throwAppError('VALIDATION_FAILED', 'Invalid check-in time format')
+        }
+        if (checkOutDate && (Number.isNaN(checkOutDate.getTime()) || checkOutDate.getTime() < checkInDate.getTime())) {
+            throwAppError('VALIDATION_FAILED', 'Check-out time must be after check-in time')
+        }
+
+        const workingHoursStr = checkOutDate
+            ? (Math.max(0, (checkOutDate.getTime() - checkInDate.getTime()) / (1000 * 60 * 60))).toFixed(2)
+            : null
+
+        const existingSessions = await db.query.attendanceSessions.findMany({
+            where: eq(attendanceSessions.attendance_id, parent.id),
+            columns: { session_number: true },
+        })
+        const nextSessionNumber = existingSessions.reduce((mx, s) => Math.max(mx, s.session_number || 0), 0) + 1
+
+        const resolvedSessionStatus: 'active' | 'completed' | 'verified' = verifyImmediately
+            ? 'verified'
+            : (checkOutDate ? 'completed' : 'active')
+
+        const [createdSession] = await db.insert(attendanceSessions).values({
+            attendance_id: parent.id,
+            profile_id: parent.profile_id,
+            date: parent.date,
+            session_number: nextSessionNumber,
+            check_in: checkInDate,
+            check_out: checkOutDate,
+            working_hours: workingHoursStr,
+            source: 'manual',
+            location_id: parent.location_id || null,
+            checkin_location_name: locationLabel?.trim() || 'Out-of-Area / Manual Entry',
+            checkout_location_name: checkOutDate ? (locationLabel?.trim() || 'Out-of-Area / Manual Entry') : null,
+            status: resolvedSessionStatus,
+            remarks: systemRemark,
+            updated_at: new Date(),
+        }).returning()
+
+        const resolvedHalfDay = isHalfDay ?? (dayType === 'Half Day')
+        const resolvedExtraDay = isExtraDay ?? (dayType === 'Extra Day' ? true : parent.is_extra_day)
+        const resolvedExtraShift = isExtraShift ?? (dayType === 'Extra Shift (Full)' || dayType === 'Extra Shift (Half)')
+        const resolvedExtraShiftType = extraShiftType ?? (
+            dayType === 'Extra Shift (Full)' ? 'full' : dayType === 'Extra Shift (Half)' ? 'half' : null
+        )
+
+        await db.update(attendance).set({
+            status: verifyImmediately ? 'verified' : 'pending',
+            verified_by: verifyImmediately ? actorId : null,
+            is_half_day: Boolean(resolvedHalfDay),
+            is_extra_day: Boolean(resolvedExtraDay),
+            is_extra_shift: Boolean(resolvedExtraShift),
+            extra_shift_type: resolvedExtraShiftType,
+            source: 'manual',
+            remarks: systemRemark,
+            updated_at: new Date(),
+        }).where(eq(attendance.id, parent.id))
+
+        const { updated } = await this.recalculateParentFromSessions(parent.id)
+
+        // Reject any conflicting leaves on this date since the employee is marked working
+        await db.update(leaves).set({
+            status: 'rejected',
+            remarks: `[System] Rejected automatically: Manual work session added by ${actorName}`,
+            approved_by: actorId,
+            updated_at: new Date(),
+        }).where(and(
+            eq(leaves.profile_id, parent.profile_id),
+            lte(leaves.start_date, parent.date),
+            gte(leaves.end_date, parent.date)
+        ))
+
+        await db.insert(activities).values({
+            user_id: parent.profile_id,
+            activity_type: 'data_edit',
+            module: 'attendance',
+            description: `Manual Session #${nextSessionNumber} for ${parent.date} added by ${actorName}`,
+            metadata: { attendance_id: parent.id, session_id: createdSession.id, remarks: systemRemark },
+        })
+
+        return { attendance: updated, session: createdSession }
+    }
+
+    /**
+     * Urgent Admin/Moderator leave placement with live leave-balance enforcement + Option A LOP split,
+     * OR explicit Mark Absent action.
+     * - If mode === 'absent': marks Absent (Without Pay), zeroes hours, rejects sessions & leaves.
+     * - If mode === 'leave':
+     *   - remaining >= requested -> Paid Leave (auto-approved leave + 'leave' attendance)
+     *   - remaining === 0.5 & requested === 1.0 (Option A) -> 0.5 Paid Leave + 0.5 Without Pay (LOP)
+     *   - remaining <= 0 -> Absent (Without Pay / LOP)
+     */
+    static async markLeaveOrAbsent({
+        id,
+        profileId,
+        date,
+        mode,
+        leaveType = 'Casual',
+        isHalfDay = false,
+        reason,
+        actorId,
+        actorName,
+    }: {
+        id: string
+        profileId?: string
+        date?: string
+        mode: 'leave' | 'absent'
+        leaveType?: string
+        isHalfDay?: boolean
+        reason?: string
+        actorId: string
+        actorName: string
+    }) {
+        const targetRecord = await this.resolveOrCreateRecord({
+            id,
+            profileId,
+            date,
+            initialStatus: mode === 'absent' ? 'absent' : 'leave',
+            initialRemarks: reason || (mode === 'absent' ? `[System] Marked Absent by ${actorName}` : `[System] Leave marked by ${actorName}`),
+        })
+
+        const now = new Date()
+
+        // Mark any existing sessions on this date as rejected so 0 working hours are credited
+        await db.update(attendanceSessions).set({
+            status: 'rejected',
+            remarks: `[System] Excluded because day was marked ${mode === 'absent' ? 'Absent' : 'On Leave'} by ${actorName}`,
+            updated_at: now,
+        }).where(eq(attendanceSessions.attendance_id, targetRecord.id))
+
+        if (mode === 'absent') {
+            const cleanReason = reason?.trim()
+            const sysRemark = cleanReason?.startsWith('[System]')
+                ? cleanReason
+                : `[System] Marked Absent (Without Pay) by ${actorName} (${getLocalTimeIST12Hour()} IST)${cleanReason ? ` — ${cleanReason}` : ''}`
+
+            const [updated] = await db.update(attendance).set({
+                check_in: null,
+                check_out: null,
+                first_check_in: null,
+                last_check_out: null,
+                working_hours: '0.00',
+                extra_hours: '0',
+                total_sessions: 0,
+                current_session_status: 'checked_out',
+                status: 'absent',
+                is_half_day: false,
+                is_extra_shift: false,
+                extra_shift_type: null,
+                verified_by: actorId,
+                source: 'manual',
+                remarks: sysRemark,
+                updated_at: now,
+            }).where(eq(attendance.id, targetRecord.id)).returning()
+
+            await db.update(leaves).set({
+                status: 'rejected',
+                remarks: `[System] Rejected automatically: Marked Absent by ${actorName}`,
+                approved_by: actorId,
+                updated_at: now,
+            }).where(and(
+                eq(leaves.profile_id, targetRecord.profile_id),
+                lte(leaves.start_date, targetRecord.date),
+                gte(leaves.end_date, targetRecord.date)
+            ))
+
+            await db.insert(activities).values({
+                user_id: targetRecord.profile_id,
+                activity_type: 'data_edit',
+                module: 'attendance',
+                description: `${targetRecord.date} marked Absent by ${actorName}`,
+            })
+
+            return {
+                attendance: updated,
+                outcome: 'absent' as const,
+                paidUnits: 0,
+                lopUnits: 1,
+                balanceAfter: null,
+            }
+        }
+
+        // mode === 'leave': Check employee's remaining paid leave balance BEFORE marking
+        const balanceBefore = await LeaveBalanceService.getEmployeeLeaveBalance(targetRecord.profile_id, targetRecord.date)
+        const requestedUnits = isHalfDay ? 0.5 : 1.0
+        const cleanType = leaveType?.trim() || 'Casual'
+        const noteSuffix = reason?.trim() ? ` — ${reason.trim()}` : ''
+
+        // Find any existing leave row covering this single date so we update rather than duplicate
+        const existingLeaves = await db.query.leaves.findMany({
+            where: and(
+                eq(leaves.profile_id, targetRecord.profile_id),
+                lte(leaves.start_date, targetRecord.date),
+                gte(leaves.end_date, targetRecord.date)
+            ),
+        })
+        const exactDayLeave = existingLeaves.find(l => l.start_date === targetRecord.date && l.end_date === targetRecord.date)
+
+        if (balanceBefore.remainingPaid >= requestedUnits) {
+            // Case 1: Sufficient paid leave balance
+            const newRemaining = Math.max(0, Number((balanceBefore.remainingPaid - requestedUnits).toFixed(1)))
+            const sysRemark = `[System] Urgent Paid Leave: ${cleanType}${isHalfDay ? ' (Half Day)' : ''} marked by ${actorName} (${requestedUnits} used, ${newRemaining}/${balanceBefore.allottedTotal} left)${noteSuffix}`
+
+            if (exactDayLeave) {
+                await db.update(leaves).set({
+                    leave_type: cleanType,
+                    is_half_day: isHalfDay,
+                    status: 'approved',
+                    reason: reason?.trim() || exactDayLeave.reason || 'Urgent leave marked by admin/moderator',
+                    remarks: sysRemark,
+                    approved_by: actorId,
+                    updated_at: now,
+                }).where(eq(leaves.id, exactDayLeave.id))
+            } else if (existingLeaves.length === 0) {
+                await db.insert(leaves).values({
+                    profile_id: targetRecord.profile_id,
+                    leave_type: cleanType,
+                    start_date: targetRecord.date,
+                    end_date: targetRecord.date,
+                    is_half_day: isHalfDay,
+                    status: 'approved',
+                    reason: reason?.trim() || 'Urgent leave marked by admin/moderator',
+                    remarks: sysRemark,
+                    approved_by: actorId,
+                })
+            }
+
+            const [updated] = await db.update(attendance).set({
+                check_in: null,
+                check_out: null,
+                first_check_in: null,
+                last_check_out: null,
+                working_hours: '0.00',
+                extra_hours: '0',
+                total_sessions: 0,
+                current_session_status: 'checked_out',
+                status: 'leave',
+                is_half_day: isHalfDay,
+                is_extra_shift: false,
+                extra_shift_type: null,
+                verified_by: actorId,
+                source: 'manual',
+                remarks: sysRemark,
+                updated_at: now,
+            }).where(eq(attendance.id, targetRecord.id)).returning()
+
+            const balanceAfter = await LeaveBalanceService.getEmployeeLeaveBalance(targetRecord.profile_id, targetRecord.date)
+            await db.insert(activities).values({
+                user_id: targetRecord.profile_id,
+                activity_type: 'data_edit',
+                module: 'attendance',
+                description: `Urgent Paid Leave (${cleanType}) marked for ${targetRecord.date} by ${actorName}`,
+            })
+
+            return {
+                attendance: updated,
+                outcome: 'paid_leave' as const,
+                paidUnits: requestedUnits,
+                lopUnits: 0,
+                balanceAfter,
+            }
+        }
+
+        if (balanceBefore.remainingPaid === 0.5 && requestedUnits === 1.0) {
+            // Case 2 (Option A): Consume last 0.5 Paid Half-Day Leave + convert remaining 0.5 to Without Pay (Half-Day LOP)
+            const sysRemark = `[System] Urgent Leave: ${cleanType} (0.5 Paid + 0.5 Without Pay / LOP — Last 0.5 paid balance used, balance now 0/${balanceBefore.allottedTotal}) by ${actorName}${noteSuffix}`
+
+            if (exactDayLeave) {
+                await db.update(leaves).set({
+                    leave_type: cleanType,
+                    is_half_day: true,
+                    status: 'approved',
+                    reason: reason?.trim() || exactDayLeave.reason || 'Urgent leave (0.5 Paid + 0.5 LOP split)',
+                    remarks: sysRemark,
+                    approved_by: actorId,
+                    updated_at: now,
+                }).where(eq(leaves.id, exactDayLeave.id))
+            } else if (existingLeaves.length === 0) {
+                await db.insert(leaves).values({
+                    profile_id: targetRecord.profile_id,
+                    leave_type: cleanType,
+                    start_date: targetRecord.date,
+                    end_date: targetRecord.date,
+                    is_half_day: true,
+                    status: 'approved',
+                    reason: reason?.trim() || 'Urgent leave (0.5 Paid + 0.5 LOP split)',
+                    remarks: sysRemark,
+                    approved_by: actorId,
+                })
+            }
+
+            const [updated] = await db.update(attendance).set({
+                check_in: null,
+                check_out: null,
+                first_check_in: null,
+                last_check_out: null,
+                working_hours: '0.00',
+                extra_hours: '0',
+                total_sessions: 0,
+                current_session_status: 'checked_out',
+                status: 'leave',
+                is_half_day: true,
+                is_extra_shift: false,
+                extra_shift_type: null,
+                verified_by: actorId,
+                source: 'manual',
+                remarks: sysRemark,
+                updated_at: now,
+            }).where(eq(attendance.id, targetRecord.id)).returning()
+
+            const balanceAfter = await LeaveBalanceService.getEmployeeLeaveBalance(targetRecord.profile_id, targetRecord.date)
+            await db.insert(activities).values({
+                user_id: targetRecord.profile_id,
+                activity_type: 'data_edit',
+                module: 'attendance',
+                description: `Urgent Leave split (0.5 Paid + 0.5 Without Pay/LOP) marked for ${targetRecord.date} by ${actorName}`,
+            })
+
+            return {
+                attendance: updated,
+                outcome: 'split_half_paid_half_lop' as const,
+                paidUnits: 0.5,
+                lopUnits: 0.5,
+                balanceAfter,
+            }
+        }
+
+        // Case 3: Paid leave balance exhausted (0 remaining) -> Auto-convert to Absent (Without Pay / LOP)
+        const sysRemark = `[System] Absent (Without Pay / LOP — Paid leave balance 0/${balanceBefore.allottedTotal} exhausted; urgent ${cleanType} leave logged by ${actorName})${noteSuffix}`
+
+        if (existingLeaves.length > 0) {
+            await db.update(leaves).set({
+                status: 'rejected',
+                remarks: sysRemark,
+                approved_by: actorId,
+                updated_at: now,
+            }).where(and(
+                eq(leaves.profile_id, targetRecord.profile_id),
+                lte(leaves.start_date, targetRecord.date),
+                gte(leaves.end_date, targetRecord.date)
+            ))
+        }
+
+        const [updated] = await db.update(attendance).set({
+            check_in: null,
+            check_out: null,
+            first_check_in: null,
+            last_check_out: null,
+            working_hours: '0.00',
+            extra_hours: '0',
+            total_sessions: 0,
+            current_session_status: 'checked_out',
+            status: 'absent',
+            is_half_day: false,
+            is_extra_shift: false,
+            extra_shift_type: null,
+            verified_by: actorId,
+            source: 'manual',
+            remarks: sysRemark,
+            updated_at: now,
+        }).where(eq(attendance.id, targetRecord.id)).returning()
+
+        const balanceAfter = await LeaveBalanceService.getEmployeeLeaveBalance(targetRecord.profile_id, targetRecord.date)
+        await db.insert(activities).values({
+            user_id: targetRecord.profile_id,
+            activity_type: 'data_edit',
+            module: 'attendance',
+            description: `Leave balance exhausted on ${targetRecord.date}; auto-marked Absent (Without Pay / LOP) by ${actorName}`,
+        })
+
+        return {
+            attendance: updated,
+            outcome: 'absent_lop' as const,
+            paidUnits: 0,
+            lopUnits: requestedUnits,
+            balanceAfter,
+        }
     }
 
     /**

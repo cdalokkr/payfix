@@ -7,10 +7,10 @@ import { ProfileInfoCell } from "@/components/dashboard/profile-info-cell"
 import { format } from "date-fns"
 import { calculateAttendanceExtraHours } from "@/lib/utils/attendance-extra-hours"
 import { cn } from "@/lib/utils"
-import { ActionButton, EditButton } from "@/components/ui/action-button"
+import { ActionButton } from "@/components/ui/action-button"
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
 import { Checkbox } from "@/components/ui/checkbox"
-import { CheckCircle2, Clock, XCircle, UserCheck, UserX } from "lucide-react"
+import { CheckCircle2, Clock, XCircle, UserCheck, SlidersHorizontal } from "lucide-react"
 
 export type DayType = 
     | 'Present' 
@@ -74,17 +74,16 @@ export function getRecordDayType(record: any): DayType {
 }
 
 interface AttendanceColumnsProps {
-    onVerify: (record: any) => void
-    onReject: (record: any) => void
-    onEdit: (record: any) => void
-    onViewSessions?: (record: any) => void
+    onVerify?: (record: any) => void
+    onReject?: (record: any) => void
+    onEdit?: (record: any) => void
+    onViewSessions?: (record: any, defaultTab?: 'sessions' | 'day') => void
     isVerifying?: boolean
     scheduledHoursMap?: Record<number, number>
 }
 
 export function createAttendanceColumns({
     onVerify,
-    onReject,
     onEdit,
     onViewSessions,
     isVerifying = false,
@@ -291,8 +290,14 @@ export function createAttendanceColumns({
                 const dayType = getRecordDayType(record);
                 
                 const verificationState: 'pending' | 'verified' | 'rejected' = 
-                    status === 'verified' || status === 'absent' ? 'verified' : 
+                    status === 'verified' || status === 'absent' || status === 'leave' ? 'verified' : 
                     status === 'rejected' ? 'rejected' : 'pending';
+                const lowerRemarks = (record.remarks || '').toLowerCase();
+                const isSplitHalfLop =
+                    lowerRemarks.includes('0.5 paid + 0.5 without pay') ||
+                    lowerRemarks.includes('half-day lop') ||
+                    lowerRemarks.includes('0.5 without pay');
+                const isFullLop = !isSplitHalfLop && dayType === 'Absent' && (lowerRemarks.includes('without pay') || lowerRemarks.includes('lop'));
 
                 const dayTypeStyles: Record<string, string> = {
                     'Present': "bg-emerald-50 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-400 border-emerald-200 dark:border-emerald-900/30",
@@ -335,6 +340,13 @@ export function createAttendanceColumns({
                             {verificationState === 'rejected' && <XCircle className="size-2.5 text-rose-500" />}
                             <span className="capitalize">{verificationState === 'verified' ? 'verified' : verificationState}</span>
                         </div>
+
+                        {/* Without Pay / LOP Indicator */}
+                        {(isFullLop || isSplitHalfLop) && (
+                            <span className="text-[8px] font-extrabold uppercase px-1.5 py-0.5 rounded-full bg-rose-500/15 text-rose-700 dark:text-rose-300 border border-rose-500/30">
+                                {isSplitHalfLop ? '0.5 Paid + 0.5 LOP' : 'Without Pay (LOP)'}
+                            </span>
+                        )}
                     </div>
                 )
             },
@@ -345,68 +357,55 @@ export function createAttendanceColumns({
             header: "Actions",
             cell: ({ row }) => {
                 const record = row.original
-                const hasUnverifiedSessions = record.sessions?.some((s: any) => s.status !== 'verified' && s.status !== 'rejected');
-                const isFullyVerified = record.status === 'verified' && !hasUnverifiedSessions;
-                const showApprove = true;
-                const showReject = record.status !== 'rejected'
- 
+                const sessionsList: any[] = record.sessions || []
+                const hasPunches = Boolean(record.check_in || record.check_out || sessionsList.length > 0)
+                const hasUnverifiedSessions = sessionsList.some((s: any) => s.status !== 'verified' && s.status !== 'rejected')
+                const isFullyVerified = record.status === 'verified' && !hasUnverifiedSessions
+                const openDrawer = (tab: 'sessions' | 'day') => {
+                    if (onViewSessions) {
+                        onViewSessions(record, tab)
+                    } else if (tab === 'day' && onEdit) {
+                        onEdit(record)
+                    } else if (onVerify) {
+                        onVerify(record)
+                    }
+                }
+
                 return (
                     <div className="flex items-center justify-end gap-1">
                         <TooltipProvider>
-                            {showApprove && (
+                            {hasPunches && !isFullyVerified && (
                                 <Tooltip>
                                     <TooltipTrigger asChild>
                                         <ActionButton
-                                            action={isFullyVerified ? "deactivate" : "activate"}
-                                            icon={isFullyVerified ? UserX : UserCheck}
+                                            action="activate"
+                                            icon={UserCheck}
                                             variant="icon-only"
                                             size="sm"
-                                            onClick={() => onVerify(record)}
+                                            onClick={() => openDrawer('sessions')}
                                             loading={isVerifying}
                                             className="h-7 w-7"
                                         />
                                     </TooltipTrigger>
-                                    <TooltipContent>{hasUnverifiedSessions ? 'Verify Pending Sessions' : isFullyVerified ? 'Verified (Click to Review / Re-verify)' : 'Approve & Verify All Sessions'}</TooltipContent>
-                                </Tooltip>
-                            )}
-                            {showReject && (
-                                <Tooltip>
-                                    <TooltipTrigger asChild>
-                                        <ActionButton
-                                            action="reject"
-                                            variant="icon-only"
-                                            size="sm"
-                                            onClick={() => onReject(record)}
-                                            loading={isVerifying}
-                                            className="h-7 w-7"
-                                        />
-                                    </TooltipTrigger>
-                                    <TooltipContent>Reject</TooltipContent>
+                                    <TooltipContent>Review & Verify Sessions</TooltipContent>
                                 </Tooltip>
                             )}
                             <Tooltip>
                                 <TooltipTrigger asChild>
                                     <ActionButton
                                         action="view"
-                                        icon={Clock}
+                                        icon={SlidersHorizontal}
                                         variant="icon-only"
                                         size="sm"
-                                        onClick={() => onViewSessions?.(record)}
+                                        onClick={() => openDrawer(hasPunches ? 'sessions' : 'day')}
                                         className="h-7 w-7"
                                     />
                                 </TooltipTrigger>
-                                <TooltipContent>View Sessions Drawer</TooltipContent>
-                            </Tooltip>
-                            <Tooltip>
-                                <TooltipTrigger asChild>
-                                    <EditButton
-                                        variant="icon-only"
-                                        size="sm"
-                                        onClick={() => onEdit(record)}
-                                        className="h-7 w-7"
-                                    />
-                                </TooltipTrigger>
-                                <TooltipContent>Edit Day Status</TooltipContent>
+                                <TooltipContent>
+                                    {hasPunches
+                                        ? 'Manage Sessions, Status, Leave & Remarks'
+                                        : 'Add Field Attendance, Mark Leave or Absent'}
+                                </TooltipContent>
                             </Tooltip>
                         </TooltipProvider>
                     </div>

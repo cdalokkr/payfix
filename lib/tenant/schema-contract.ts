@@ -86,12 +86,14 @@ export const CANONICAL_TENANT_COLUMNS: Record<CanonicalTenantTable, readonly str
     analytics_metrics: ['id', 'metric_date', 'metric_name', 'metric_value', 'metadata', 'created_at'],
     office_settings: [
         'id', 'default_check_in', 'default_check_out', 'off_days',
-        'daily_working_hours', 'absent_deduction_multiplier', 'pf_enabled', 'esi_enabled', 'updated_at',
+        'daily_working_hours', 'absent_deduction_multiplier', 'pf_enabled', 'esi_enabled',
+        'annual_paid_leaves', 'leave_structure', 'updated_at',
     ],
     office_closures: ['id', 'date', 'reason', 'type', 'created_at', 'location_id'],
     employee_settings: [
         'profile_id', 'custom_check_in', 'custom_check_out',
-        'biometric_device_user_id', 'face_vector', 'updated_at',
+        'biometric_device_user_id', 'face_vector',
+        'annual_paid_leaves_override', 'leave_structure_override', 'updated_at',
     ],
     biometric_devices: [
         'id', 'name', 'serial_number', 'location', 'location_id', 'ip_address',

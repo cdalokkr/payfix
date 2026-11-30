@@ -16,6 +16,7 @@ import { TRPCError } from '@trpc/server'
 import { SmartCache } from '@/lib/cache/smart-cache'
 import { calculateAttendanceExtraHours } from '@/lib/utils/attendance-extra-hours'
 import { calculateStatutoryDeductions } from '@/lib/utils/statutory-deductions'
+import { isSplitHalfPaidHalfLopRemark, isUnpaidLopRemarkOrType } from '@/lib/services/leave-balance.service'
 
 const MONTH_NAMES = [
     'January', 'February', 'March', 'April', 'May', 'June',
@@ -561,6 +562,7 @@ export class SalaryService {
             extraShiftFull?: number
             extraShiftHalf?: number
             extraShiftEquivalentDays?: number
+            lopHalfDays?: number
             monthlyBonus?: number
             bonusTitle?: string
             bonusType?: string
@@ -586,6 +588,7 @@ export class SalaryService {
                     extra_shift_full: metrics.extraShiftFull ?? currentBD.extra_shift_full ?? 0,
                     extra_shift_half: metrics.extraShiftHalf ?? currentBD.extra_shift_half ?? 0,
                     extra_shift_equivalent_days: metrics.extraShiftEquivalentDays ?? currentBD.extra_shift_equivalent_days ?? 0,
+                    lop_half_days: metrics.lopHalfDays ?? currentBD.lop_half_days ?? 0,
                     ...(metrics.monthlyBonus !== undefined ? {
                         monthly_bonus: Number(metrics.monthlyBonus.toFixed(2)),
                         bonus_title: metrics.bonusTitle || currentBD.bonus_title || 'Monthly Bonus',
@@ -681,8 +684,9 @@ export class SalaryService {
             const extraShiftPayment = extraShiftEquiv * perDayRate
             const absentDeductionVal = absentDaysVal * multiplier * perDayRate
             const halfDayDeductionVal = halfDaysVal * 0.5 * perDayRate
-            const leaveDeductionVal = 0
-            const absenceDeduction = absentDeductionVal + halfDayDeductionVal
+            const lopHalfDaysVal = metrics.lopHalfDays ?? (Number(currentBD.lop_half_days) || 0)
+            const leaveDeductionVal = lopHalfDaysVal * 0.5 * perDayRate
+            const absenceDeduction = absentDeductionVal + halfDayDeductionVal + leaveDeductionVal
 
             const companyPfEnabled = Boolean((officeSettingsData as any)?.pf_enabled)
             const companyEsiEnabled = Boolean((officeSettingsData as any)?.esi_enabled)
@@ -801,6 +805,7 @@ export class SalaryService {
                 absence_deduction: Number(absenceDeduction.toFixed(2)),
                 absent_deduction: Number(absentDeductionVal.toFixed(2)),
                 half_day_deduction: Number(halfDayDeductionVal.toFixed(2)),
+                lop_half_days: lopHalfDaysVal,
                 leave_deduction: Number(leaveDeductionVal.toFixed(2)),
                 other_deductions: otherDeductions,
                 pf_enabled: statutory.pfEnabled,
@@ -1063,9 +1068,14 @@ export class SalaryService {
             // Filter approved leaves in memory
             const employeeLeaves = allLeaves.filter(l => l.profile_id === employee.id)
 
-            // Count leave days within this month
+            // Count leave days within this month (excluding Unpaid/LOP & respecting split 0.5 Paid + 0.5 LOP days)
             let leaveDays = 0
+            let lopHalfDays = 0
+            const lopDatesTracked = new Set<string>()
             for (const leave of employeeLeaves) {
+                if (isUnpaidLopRemarkOrType(leave.leave_type) || isUnpaidLopRemarkOrType(leave.remarks)) {
+                    continue
+                }
                 // Safe date parsing without UTC conversion drift
                 const [sY, sM, sD] = leave.start_date.split('-').map(Number)
                 const [eY, eM, eD] = leave.end_date.split('-').map(Number)
@@ -1081,11 +1091,16 @@ export class SalaryService {
                     if (y === year && m === month && !empOffDays.includes(cur.getDay()) && !empClosureDates.has(dateStr)) {
                         // Check if an attendance record overrides this leave day
                         const attRecord = records.find(r => r.date === dateStr)
-                        const isOverriddenByAbsent = attRecord && (attRecord.status === 'absent' || (attRecord.remarks && attRecord.remarks.toLowerCase().includes('absent')))
+                        const isSplitLop = isSplitHalfPaidHalfLopRemark(attRecord?.remarks)
+                        const isOverriddenByAbsent = !isSplitLop && attRecord && (attRecord.status === 'absent' || (attRecord.remarks && attRecord.remarks.toLowerCase().includes('absent')))
                         const isOverriddenByPresent = attRecord && Boolean(attRecord.check_in)
 
                         if (!isOverriddenByAbsent && !isOverriddenByPresent) {
                             leaveDays += leave.is_half_day ? 0.5 : 1
+                            if (isSplitLop && !lopDatesTracked.has(dateStr)) {
+                                lopHalfDays += 1
+                                lopDatesTracked.add(dateStr)
+                            }
                         }
                     }
                     cur.setDate(cur.getDate() + 1)
@@ -1095,11 +1110,16 @@ export class SalaryService {
             // Add explicit leaves from attendance records (excluding those already in the leaves table to avoid double-counting)
             const explicitLeaves = records.filter(r => r.status === 'leave')
             for (const el of explicitLeaves) {
-                const isOverriddenByAbsent = el.remarks && el.remarks.toLowerCase().includes('absent')
+                const isSplitLop = isSplitHalfPaidHalfLopRemark(el.remarks)
+                const isOverriddenByAbsent = !isSplitLop && el.remarks && el.remarks.toLowerCase().includes('absent')
                 const isOverriddenByPresent = Boolean(el.check_in)
                 const hasLeaveTable = employeeLeaves.some(l => el.date >= l.start_date && el.date <= l.end_date)
-                if (!hasLeaveTable && !isOverriddenByAbsent && !isOverriddenByPresent) {
+                if (!hasLeaveTable && !isOverriddenByAbsent && !isOverriddenByPresent && !isUnpaidLopRemarkOrType(el.remarks)) {
                     leaveDays += el.is_half_day ? 0.5 : 1
+                }
+                if (isSplitLop && !isOverriddenByPresent && !lopDatesTracked.has(el.date)) {
+                    lopHalfDays += 1
+                    lopDatesTracked.add(el.date)
                 }
             }
 
@@ -1226,6 +1246,7 @@ export class SalaryService {
                         extraShiftFull: fullExtraShifts,
                         extraShiftHalf: halfExtraShifts,
                         extraShiftEquivalentDays,
+                        lopHalfDays,
                         monthlyBonus: bonusAmt,
                         bonusTitle,
                         bonusType,
@@ -1252,6 +1273,7 @@ export class SalaryService {
                         extra_shift_full: fullExtraShifts,
                         extra_shift_half: halfExtraShifts,
                         extra_shift_equivalent_days: Number(extraShiftEquivalentDays.toFixed(1)),
+                        lop_half_days: lopHalfDays,
                         monthly_bonus: Number(bonusAmt.toFixed(2)),
                         bonus_title: bonusTitle,
                         bonus_type: bonusType,
@@ -1273,6 +1295,7 @@ export class SalaryService {
                             extra_shift_full: fullExtraShifts,
                             extra_shift_half: halfExtraShifts,
                             extra_shift_equivalent_days: Number(extraShiftEquivalentDays.toFixed(1)),
+                            lop_half_days: lopHalfDays,
                             monthly_bonus: Number(bonusAmt.toFixed(2)),
                             bonus_title: bonusTitle,
                             bonus_type: bonusType,
@@ -1600,8 +1623,9 @@ export class SalaryService {
             const extraShiftPayment = extraShiftEquivDays * perDayRate
             const absentDeductionVal = absentDays * multiplier * perDayRate
             const halfDayDeductionVal = halfDays * 0.5 * perDayRate
-            const leaveDeductionVal = 0
-            const absenceDeduction = absentDeductionVal + halfDayDeductionVal
+            const lopHalfDaysVal = Number(summaryBD?.lop_half_days) || 0
+            const leaveDeductionVal = lopHalfDaysVal * 0.5 * perDayRate
+            const absenceDeduction = absentDeductionVal + halfDayDeductionVal + leaveDeductionVal
 
             const companyPfEnabled = Boolean((officeSettingsData as any)?.pf_enabled)
             const companyEsiEnabled = Boolean((officeSettingsData as any)?.esi_enabled)
@@ -1720,6 +1744,7 @@ export class SalaryService {
                 absence_deduction: Number(absenceDeduction.toFixed(2)),
                 absent_deduction: Number(absentDeductionVal.toFixed(2)),
                 half_day_deduction: Number(halfDayDeductionVal.toFixed(2)),
+                lop_half_days: lopHalfDaysVal,
                 leave_deduction: Number(leaveDeductionVal.toFixed(2)),
                 other_deductions: otherDeductions,
                 pf_enabled: statutory.pfEnabled,
