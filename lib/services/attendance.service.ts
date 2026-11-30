@@ -2130,7 +2130,7 @@ export class AttendanceService {
             updated_at: new Date(),
         }).where(eq(attendance.id, parent.id))
 
-        const { updated } = await this.recalculateParentFromSessions(parent.id)
+        const { updated, allSessions } = await this.recalculateParentFromSessions(parent.id)
 
         // Reject any conflicting leaves on this date since the employee is marked working
         await db.update(leaves).set({
@@ -2152,7 +2152,7 @@ export class AttendanceService {
             metadata: { attendance_id: parent.id, session_id: createdSession.id, remarks: systemRemark },
         })
 
-        return { attendance: updated, session: createdSession }
+        return { attendance: updated, session: createdSession, sessions: allSessions }
     }
 
     /**
@@ -2194,6 +2194,12 @@ export class AttendanceService {
         })
 
         const now = new Date()
+        const hadPresentPunches = Boolean(
+            targetRecord.check_in ||
+            targetRecord.first_check_in ||
+            Number(targetRecord.working_hours || 0) > 0
+        )
+        const presentOverrideNote = hadPresentPunches ? ' [Prior present session(s) excluded]' : ''
 
         // Mark any existing sessions on this date as rejected so 0 working hours are credited
         await db.update(attendanceSessions).set({
@@ -2206,7 +2212,7 @@ export class AttendanceService {
             const cleanReason = reason?.trim()
             const sysRemark = cleanReason?.startsWith('[System]')
                 ? cleanReason
-                : `[System] Marked Absent (Without Pay) by ${actorName} (${getLocalTimeIST12Hour()} IST)${cleanReason ? ` — ${cleanReason}` : ''}`
+                : `[System] Marked Absent (Without Pay) by ${actorName} (${getLocalTimeIST12Hour()} IST)${presentOverrideNote}${cleanReason ? ` — ${cleanReason}` : ''}`
 
             const [updated] = await db.update(attendance).set({
                 check_in: null,
@@ -2273,7 +2279,7 @@ export class AttendanceService {
         if (balanceBefore.remainingPaid >= requestedUnits) {
             // Case 1: Sufficient paid leave balance
             const newRemaining = Math.max(0, Number((balanceBefore.remainingPaid - requestedUnits).toFixed(1)))
-            const sysRemark = `[System] Urgent Paid Leave: ${cleanType}${isHalfDay ? ' (Half Day)' : ''} marked by ${actorName} (${requestedUnits} used, ${newRemaining}/${balanceBefore.allottedTotal} left)${noteSuffix}`
+            const sysRemark = `[System] Urgent Paid Leave: ${cleanType}${isHalfDay ? ' (Half Day)' : ''} marked by ${actorName} (${requestedUnits} used, ${newRemaining}/${balanceBefore.allottedTotal} left)${presentOverrideNote}${noteSuffix}`
 
             if (exactDayLeave) {
                 await db.update(leaves).set({
@@ -2337,7 +2343,7 @@ export class AttendanceService {
 
         if (balanceBefore.remainingPaid === 0.5 && requestedUnits === 1.0) {
             // Case 2 (Option A): Consume last 0.5 Paid Half-Day Leave + convert remaining 0.5 to Without Pay (Half-Day LOP)
-            const sysRemark = `[System] Urgent Leave: ${cleanType} (0.5 Paid + 0.5 Without Pay / LOP — Last 0.5 paid balance used, balance now 0/${balanceBefore.allottedTotal}) by ${actorName}${noteSuffix}`
+            const sysRemark = `[System] Urgent Leave: ${cleanType} (0.5 Paid + 0.5 Without Pay / LOP — Last 0.5 paid balance used, balance now 0/${balanceBefore.allottedTotal}) by ${actorName}${presentOverrideNote}${noteSuffix}`
 
             if (exactDayLeave) {
                 await db.update(leaves).set({
