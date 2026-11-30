@@ -46,7 +46,9 @@ export class SmartCache {
             daily_working_hours: officeSettings.daily_working_hours,
             absent_deduction_multiplier: officeSettings.absent_deduction_multiplier,
             pf_enabled: officeSettings.pf_enabled,
-            esi_enabled: officeSettings.esi_enabled
+            esi_enabled: officeSettings.esi_enabled,
+            annual_paid_leaves: officeSettings.annual_paid_leaves,
+            leave_structure: officeSettings.leave_structure,
         })
         .from(officeSettings)
         .limit(1)

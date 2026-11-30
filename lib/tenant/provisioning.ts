@@ -258,14 +258,18 @@ async function alignCanonicalTenantSchema(
 
         ALTER TABLE IF EXISTS ${sql.raw(schemaName)}.employee_settings
             ADD COLUMN IF NOT EXISTS "biometric_device_user_id" text,
-            ADD COLUMN IF NOT EXISTS "face_vector" jsonb;
+            ADD COLUMN IF NOT EXISTS "face_vector" jsonb,
+            ADD COLUMN IF NOT EXISTS "annual_paid_leaves_override" numeric(5, 1),
+            ADD COLUMN IF NOT EXISTS "leave_structure_override" jsonb;
 
         ALTER TABLE IF EXISTS ${sql.raw(schemaName)}.biometric_verification_attempts
             ADD COLUMN IF NOT EXISTS "request_id" text;
 
         ALTER TABLE IF EXISTS ${sql.raw(schemaName)}.office_settings
             ADD COLUMN IF NOT EXISTS "pf_enabled" boolean NOT NULL DEFAULT false,
-            ADD COLUMN IF NOT EXISTS "esi_enabled" boolean NOT NULL DEFAULT false;
+            ADD COLUMN IF NOT EXISTS "esi_enabled" boolean NOT NULL DEFAULT false,
+            ADD COLUMN IF NOT EXISTS "annual_paid_leaves" numeric(5, 1) NOT NULL DEFAULT 18,
+            ADD COLUMN IF NOT EXISTS "leave_structure" jsonb NOT NULL DEFAULT '{"resetCycle":"calendar_year","types":{"Casual":6,"Sick":6,"Earned":6}}'::jsonb;
 
         ALTER TABLE IF EXISTS ${sql.raw(schemaName)}.employee_salary_setup
             ADD COLUMN IF NOT EXISTS "pf_enabled" boolean NOT NULL DEFAULT false,

@@ -25,6 +25,7 @@ import * as z from "zod"
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { ColumnDef } from "@tanstack/react-table"
+import { OfficeLeavePolicyFields } from "./OfficeLeavePolicyFields"
 
 const closureSchema = z.object({
     date: z.date({
@@ -54,12 +55,21 @@ export function AdminOfficeSettings() {
     const [offDays, setOffDays] = useState<number[]>([])
     const [dailyHours, setDailyHours] = useState<Record<string, { checkIn: string, checkOut: string }>>({})
     const [absentDeductionMultiplier, setAbsentDeductionMultiplier] = useState<number>(1)
+    const [annualPaidLeaves, setAnnualPaidLeaves] = useState<number>(18)
+    const [leaveResetCycle, setLeaveResetCycle] = useState<'calendar_year' | 'financial_year'>('calendar_year')
+    const [leaveTypes, setLeaveTypes] = useState<Record<string, number>>({ Casual: 6, Sick: 6, Earned: 6 })
 
     useEffect(() => {
         if (settings) {
             setOffDays(settings.off_days || [])
             setDailyHours((settings.daily_working_hours as any) || {})
             setAbsentDeductionMultiplier((settings as any).absent_deduction_multiplier ?? 1)
+            setAnnualPaidLeaves(Number((settings as any).annual_paid_leaves ?? 18))
+            const ls = (settings as any).leave_structure as { resetCycle?: string; types?: Record<string, number> } | undefined
+            setLeaveResetCycle(ls?.resetCycle === 'financial_year' ? 'financial_year' : 'calendar_year')
+            if (ls?.types && Object.keys(ls.types).length > 0) {
+                setLeaveTypes(ls.types)
+            }
         }
     }, [settings])
 
@@ -131,7 +141,12 @@ export function AdminOfficeSettings() {
             defaultCheckOut: settings.default_check_out,
             offDays: offDays,
             dailyWorkingHours: formattedDailyHours,
-            absentDeductionMultiplier: absentDeductionMultiplier
+            absentDeductionMultiplier: absentDeductionMultiplier,
+            annualPaidLeaves: annualPaidLeaves,
+            leaveStructure: {
+                resetCycle: leaveResetCycle,
+                types: leaveTypes,
+            },
         })
     }
 
@@ -387,25 +402,16 @@ export function AdminOfficeSettings() {
                                             </Table>
                                         </div>
 
-                                        <div className="p-6 border-t border-muted/20 bg-muted/5 flex flex-col md:flex-row md:items-center justify-between gap-4">
-                                            <div className="flex flex-col gap-1.5 max-w-sm">
-                                                <Label className="font-bold text-xs uppercase tracking-wider text-muted-foreground">Absent Deduction Rule</Label>
-                                                <Select 
-                                                    value={absentDeductionMultiplier.toString()} 
-                                                    onValueChange={(val) => setAbsentDeductionMultiplier(parseInt(val))}
-                                                >
-                                                    <SelectTrigger className="w-[280px] bg-background">
-                                                        <SelectValue placeholder="Select absent rule" />
-                                                    </SelectTrigger>
-                                                    <SelectContent>
-                                                        <SelectItem value="1">1 Absent = 1 Day Deduction</SelectItem>
-                                                        <SelectItem value="2">1 Absent = 2 Days Deduction</SelectItem>
-                                                        <SelectItem value="3">1 Absent = 3 Days Deduction</SelectItem>
-                                                    </SelectContent>
-                                                </Select>
-                                                <span className="text-[10px] text-muted-foreground">Specify the multiplier of per-day rate deducted for every unexcused absent day.</span>
-                                            </div>
-                                        </div>
+                                        <OfficeLeavePolicyFields
+                                            absentDeductionMultiplier={absentDeductionMultiplier}
+                                            onAbsentMultiplierChange={setAbsentDeductionMultiplier}
+                                            annualPaidLeaves={annualPaidLeaves}
+                                            onAnnualPaidLeavesChange={setAnnualPaidLeaves}
+                                            leaveResetCycle={leaveResetCycle}
+                                            onLeaveResetCycleChange={setLeaveResetCycle}
+                                            leaveTypes={leaveTypes}
+                                            onLeaveTypesChange={setLeaveTypes}
+                                        />
 
                                         <div className="p-8 bg-muted/10 border-t border-muted/20 flex items-center justify-between">
                                             <p className="text-xs text-muted-foreground italic max-w-sm">

@@ -14,7 +14,7 @@ import {
     SelectValue,
 } from "@/components/ui/select"
 import { Button } from "@/components/ui/button"
-import { X, CheckCircle, XCircle, Loader2, Search, CalendarIcon, Check, ChevronsUpDown } from "lucide-react"
+import { X, CheckCircle, XCircle, Loader2, Search, CalendarIcon, Check, ChevronsUpDown, UserX } from "lucide-react"
 import { ActionButton } from "@/components/ui/action-button"
 import { cn } from "@/lib/utils"
 import { Calendar } from "@/components/ui/calendar"
@@ -43,6 +43,7 @@ interface AttendanceTableToolbarProps<TData> {
     onDayTypeFilterChange: (value: string) => void
     onBulkVerify: () => void
     onBulkReject: () => void
+    onBulkMarkAbsent?: () => void
     isBulkUpdating?: boolean
     stats?: {
         all?: number;
@@ -83,6 +84,7 @@ export function AttendanceTableToolbar<TData>({
     onDayTypeFilterChange,
     onBulkVerify,
     onBulkReject,
+    onBulkMarkAbsent,
     isBulkUpdating = false,
     stats,
     dateFilter,
@@ -399,6 +401,19 @@ export function AttendanceTableToolbar<TData>({
                             >
                                 Reject All
                             </ActionButton>
+                            {onBulkMarkAbsent && (
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
+                                    onClick={onBulkMarkAbsent}
+                                    disabled={isBulkUpdating}
+                                    className="h-9 px-3 rounded-xl shadow-sm border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100 dark:bg-amber-950/40 dark:border-amber-800 dark:text-amber-300 font-semibold text-xs gap-1.5"
+                                >
+                                    <UserX className="w-3.5 h-3.5" />
+                                    Mark Absent
+                                </Button>
+                            )}
                         </div>
                     )}
 

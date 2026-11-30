@@ -4,10 +4,11 @@
 import { z } from 'zod'
 import { router, protectedProcedure, adminProcedure, moderatorProcedure } from '../server'
 import { TRPCError } from '@trpc/server'
-import { attendance, attendanceSessions, profiles, departments, leaves, officeSettings, officeClosures, activities, notifications } from '@/lib/db/schema'
+import { attendance, attendanceSessions, profiles, departments, leaves, officeSettings, officeClosures, employeeSettings, activities, notifications } from '@/lib/db/schema'
 import { eq, and, gte, lte, desc, sql, inArray, or, isNull } from 'drizzle-orm'
 import { AttendanceService } from '@/lib/services/attendance.service'
 import { LeavesService } from '@/lib/services/leaves.service'
+import { LeaveBalanceService } from '@/lib/services/leave-balance.service'
 import { invalidateDashboardCache } from './admin-dashboard-optimized'
 import { broadcastServerEvent } from '@/lib/events/server-broadcaster'
 import { getLocalDateIST } from '@/lib/utils/date-utils'
@@ -563,6 +564,195 @@ export const attendanceRouter = router({
             return result
         }),
 
+    getEmployeeLeaveBalance: protectedProcedure
+        .input(z.object({
+            profileId: z.string().uuid().optional(),
+            date: z.string().optional(),
+        }))
+        .query(async ({ ctx, input }) => {
+            const targetId = ctx.profile.role === 'employee'
+                ? ctx.profile.id
+                : (input.profileId || ctx.profile.id)
+            return await LeaveBalanceService.getEmployeeLeaveBalance(targetId, input.date)
+        }),
+
+    updateEmployeeLeaveOverride: moderatorProcedure
+        .input(z.object({
+            profileId: z.string().uuid(),
+            annualPaidLeavesOverride: z.number().min(0).max(365).nullable(),
+        }))
+        .mutation(async ({ ctx, input }) => {
+            const val = input.annualPaidLeavesOverride === null
+                ? null
+                : String(input.annualPaidLeavesOverride)
+            await ctx.db.insert(employeeSettings).values({
+                profile_id: input.profileId,
+                annual_paid_leaves_override: val,
+                updated_at: new Date(),
+            }).onConflictDoUpdate({
+                target: employeeSettings.profile_id,
+                set: {
+                    annual_paid_leaves_override: val,
+                    updated_at: new Date(),
+                },
+            })
+            return await LeaveBalanceService.getEmployeeLeaveBalance(input.profileId)
+        }),
+
+    addManualSession: moderatorProcedure
+        .input(z.object({
+            id: z.string(),
+            profileId: z.string().uuid().optional(),
+            date: z.string().optional(),
+            checkIn: z.string(),
+            checkOut: z.string().nullable().optional(),
+            dayType: z.string().optional(),
+            isHalfDay: z.boolean().optional(),
+            isExtraDay: z.boolean().optional(),
+            isExtraShift: z.boolean().optional(),
+            extraShiftType: z.enum(['full', 'half']).nullable().optional(),
+            verifyImmediately: z.boolean().optional(),
+            locationLabel: z.string().optional(),
+            remarks: z.string().optional(),
+        }))
+        .mutation(async ({ ctx, input }) => {
+            const actorName = ctx.profile.full_name || ctx.profile.email || 'Admin'
+            const result = await AttendanceService.addManualSession({
+                ...input,
+                actorId: ctx.profile.id,
+                actorName,
+            })
+
+            invalidateDashboardCache()
+            broadcastServerEvent('dashboard_sync', {
+                action: 'manual-add-session',
+                targetUserId: result.attendance?.profile_id,
+            }, result.attendance?.profile_id)
+            broadcastServerEvent('attendance_update', {
+                action: 'manual_session_added',
+                employeeId: result.attendance?.profile_id,
+                performedById: ctx.profile.id,
+                performedByName: actorName,
+                date: result.attendance?.date,
+                recordId: result.attendance?.id,
+            }, result.attendance?.profile_id)
+
+            try {
+                const msg = `Attendance for ${result.attendance.date} was recorded by ${actorName}${input.locationLabel ? ` (${input.locationLabel})` : ''}.`
+                await ctx.db.insert(notifications).values({
+                    user_id: result.attendance.profile_id,
+                    title: 'Attendance Added by Admin',
+                    message: msg,
+                    type: 'attendance_approval',
+                    link: '/mobile/history',
+                })
+                broadcastServerEvent('new_notification', {
+                    title: 'Attendance Added by Admin',
+                    message: msg,
+                    type: 'attendance_approval',
+                    link: '/mobile/history',
+                    targetUserId: result.attendance.profile_id,
+                }, result.attendance.profile_id)
+            } catch (err) {
+                console.error('[addManualSession] notification error:', err)
+            }
+
+            return result
+        }),
+
+    markLeaveOrAbsent: moderatorProcedure
+        .input(z.object({
+            id: z.string(),
+            profileId: z.string().uuid().optional(),
+            date: z.string().optional(),
+            mode: z.enum(['leave', 'absent']),
+            leaveType: z.string().optional(),
+            isHalfDay: z.boolean().optional(),
+            reason: z.string().optional(),
+        }))
+        .mutation(async ({ ctx, input }) => {
+            const actorName = ctx.profile.full_name || ctx.profile.email || 'Admin'
+            const result = await AttendanceService.markLeaveOrAbsent({
+                ...input,
+                actorId: ctx.profile.id,
+                actorName,
+            })
+
+            invalidateDashboardCache()
+            broadcastServerEvent('dashboard_sync', {
+                action: 'mark-leave-or-absent',
+                targetUserId: result.attendance?.profile_id,
+            }, result.attendance?.profile_id)
+            broadcastServerEvent('attendance_update', {
+                action: result.outcome,
+                employeeId: result.attendance?.profile_id,
+                performedById: ctx.profile.id,
+                performedByName: actorName,
+                date: result.attendance?.date,
+                recordId: result.attendance?.id,
+            }, result.attendance?.profile_id)
+
+            try {
+                const title =
+                    result.outcome === 'paid_leave'
+                        ? 'Urgent Paid Leave Recorded'
+                        : result.outcome === 'split_half_paid_half_lop'
+                            ? 'Leave Recorded (0.5 Paid + 0.5 LOP)'
+                            : result.outcome === 'absent_lop'
+                                ? 'Marked Absent (Without Pay / LOP)'
+                                : 'Marked Absent'
+                const message = result.attendance.remarks || `${result.attendance.date}: ${title}`
+                await ctx.db.insert(notifications).values({
+                    user_id: result.attendance.profile_id,
+                    title,
+                    message,
+                    type: 'attendance_approval',
+                    link: '/mobile/history',
+                })
+                broadcastServerEvent('new_notification', {
+                    title,
+                    message,
+                    type: 'attendance_approval',
+                    link: '/mobile/history',
+                    targetUserId: result.attendance.profile_id,
+                }, result.attendance.profile_id)
+            } catch (err) {
+                console.error('[markLeaveOrAbsent] notification error:', err)
+            }
+
+            return result
+        }),
+
+    bulkMarkAbsent: moderatorProcedure
+        .input(z.object({
+            ids: z.array(z.string()).min(1),
+            reason: z.string().optional(),
+        }))
+        .mutation(async ({ ctx, input }) => {
+            const actorName = ctx.profile.full_name || ctx.profile.email || 'Admin'
+            const updated: any[] = []
+            for (const id of input.ids) {
+                const res = await AttendanceService.markLeaveOrAbsent({
+                    id,
+                    mode: 'absent',
+                    reason: input.reason,
+                    actorId: ctx.profile.id,
+                    actorName,
+                })
+                updated.push(res.attendance)
+            }
+            invalidateDashboardCache()
+            broadcastServerEvent('dashboard_sync', { action: 'bulk-mark-absent' })
+            broadcastServerEvent('attendance_update', {
+                action: 'bulk-absent',
+                employeeId: 'bulk',
+                performedById: ctx.profile.id,
+                performedByName: actorName,
+                newStatus: 'absent',
+            })
+            return updated
+        }),
+
     // --- LEAVES ---
 
     getLeaves: protectedProcedure
@@ -711,6 +901,11 @@ export const attendanceRouter = router({
                 checkOut: z.string()
             })).optional(),
             absentDeductionMultiplier: z.number().int().min(1).max(3).optional(),
+            annualPaidLeaves: z.number().min(0).max(365).optional(),
+            leaveStructure: z.object({
+                resetCycle: z.enum(['calendar_year', 'financial_year']),
+                types: z.record(z.string(), z.number().min(0).max(365)),
+            }).optional(),
         }))
         .mutation(async ({ ctx, input }) => {
             const current = await ctx.db.query.officeSettings.findFirst({
@@ -719,14 +914,22 @@ export const attendanceRouter = router({
 
             if (!current) throw new TRPCError({ code: 'NOT_FOUND', message: 'Office settings not found' })
 
-            const [data] = await ctx.db.update(officeSettings).set({
+            const updatePayload: Record<string, any> = {
                 default_check_in: input.defaultCheckIn,
                 default_check_out: input.defaultCheckOut,
                 off_days: input.offDays,
                 daily_working_hours: input.dailyWorkingHours || {},
                 absent_deduction_multiplier: input.absentDeductionMultiplier ?? 1,
                 updated_at: new Date()
-            }).where(eq(officeSettings.id, current.id)).returning()
+            }
+            if (input.annualPaidLeaves !== undefined) {
+                updatePayload.annual_paid_leaves = String(input.annualPaidLeaves)
+            }
+            if (input.leaveStructure !== undefined) {
+                updatePayload.leave_structure = input.leaveStructure
+            }
+
+            const [data] = await ctx.db.update(officeSettings).set(updatePayload).where(eq(officeSettings.id, current.id)).returning()
 
             if (!data) throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: 'Failed to update settings' })
             
