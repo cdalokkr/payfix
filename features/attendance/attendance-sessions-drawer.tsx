@@ -60,8 +60,11 @@ interface AttendanceSessionsDrawerProps {
     onOpenChange: (open: boolean) => void
     record: any | null
     initialTab?: UnifiedDrawerTab
+    officeSettings?: any
     onSessionUpdated?: () => void
 }
+
+const DEFAULT_SCHEDULE_DRAFT_ID = "__default_schedule_session__"
 
 const DAY_OPTIONS = [
     "Present",
@@ -74,6 +77,77 @@ const DAY_OPTIONS = [
     "Weekly Off",
     "Holiday",
 ] as const
+
+const WORKING_DAY_OPTIONS: readonly DaySelection[] = [
+    "Present",
+    "Half Day",
+    "Extra Day",
+    "Extra Shift (Full)",
+    "Extra Shift (Half)",
+]
+
+function normalizeTimeToHMS(raw?: string | null, fallback = "10:00:00"): string {
+    if (!raw || typeof raw !== "string") return fallback
+    const parts = raw.trim().split(":")
+    if (parts.length < 2) return fallback
+    const h = parts[0].padStart(2, "0")
+    const m = (parts[1] || "00").padStart(2, "0")
+    const s = (parts[2] || "00").slice(0, 2).padStart(2, "0")
+    if (Number.isNaN(Number(h)) || Number.isNaN(Number(m)) || Number.isNaN(Number(s))) {
+        return fallback
+    }
+    return `${h}:${m}:${s}`
+}
+
+export function buildDefaultOfficeScheduleSession({
+    record,
+    officeSettings,
+    sessionNumber,
+    status,
+}: {
+    record: any
+    officeSettings?: any
+    sessionNumber: number
+    status: "verified" | "pending"
+}) {
+    const dateStr = record?.date || format(new Date(), "yyyy-MM-dd")
+    const noonDate = new Date(`${dateStr}T12:00:00+05:30`)
+    const weekday = isValid(noonDate) ? noonDate.getDay() : new Date().getDay()
+
+    const dailyOverride = officeSettings?.daily_working_hours?.[String(weekday)]
+    const empShiftStart = record?.shift?.start_time || record?.employee?.shift?.start_time
+    const empShiftEnd = record?.shift?.end_time || record?.employee?.shift?.end_time
+
+    const rawIn = empShiftStart || dailyOverride?.checkIn || officeSettings?.default_check_in || "10:00"
+    const rawOut = empShiftEnd || dailyOverride?.checkOut || officeSettings?.default_check_out || "19:00"
+
+    const inHMS = normalizeTimeToHMS(rawIn, "10:00:00")
+    const outHMS = normalizeTimeToHMS(rawOut, "19:00:00")
+
+    const inDate = new Date(`${dateStr}T${inHMS}+05:30`)
+    const outDate = new Date(`${dateStr}T${outHMS}+05:30`)
+    if (isValid(inDate) && isValid(outDate) && outDate <= inDate) {
+        outDate.setDate(outDate.getDate() + 1)
+    }
+
+    const workingHours =
+        isValid(inDate) && isValid(outDate)
+            ? ((outDate.getTime() - inDate.getTime()) / (1000 * 3600)).toFixed(2)
+            : "9.00"
+
+    return {
+        id: DEFAULT_SCHEDULE_DRAFT_ID,
+        session_number: sessionNumber,
+        check_in: isValid(inDate) ? inDate.toISOString() : new Date(`${dateStr}T10:00:00+05:30`).toISOString(),
+        check_out: isValid(outDate) ? outDate.toISOString() : new Date(`${dateStr}T19:00:00+05:30`).toISOString(),
+        working_hours: workingHours,
+        status,
+        remarks: `Default office schedule session (${inHMS.slice(0, 5)} – ${outHMS.slice(0, 5)})`,
+        is_manual: true,
+        _isDefaultScheduleDraft: true,
+        _isModified: true,
+    }
+}
 
 type DaySelection = (typeof DAY_OPTIONS)[number]
 type StatusSelection = "verified" | "pending" | "rejected" | "absent"
@@ -114,9 +188,16 @@ export function AttendanceSessionsDrawer({
     isOpen,
     onOpenChange,
     record,
+    officeSettings: propOfficeSettings,
     onSessionUpdated,
 }: AttendanceSessionsDrawerProps) {
     const utils = trpc.useUtils()
+
+    const { data: fetchedOfficeSettings } = trpc.attendance.getOfficeSettings.useQuery(undefined, {
+        enabled: Boolean(isOpen && !propOfficeSettings),
+        staleTime: 60_000,
+    })
+    const activeOfficeSettings = propOfficeSettings || fetchedOfficeSettings
 
     // Live record ID (materializes when a virtual_ record receives its first manual session)
     const [activeRecordId, setActiveRecordId] = useState<string>("")
@@ -309,9 +390,9 @@ export function AttendanceSessionsDrawer({
         [draftSessions]
     )
 
-    // True whenever employee already has present punch data on this date
+    // True whenever employee already has persisted/present punch data on this date (ignore unsaved default schedule drafts)
     const existingPresentSessions = useMemo(
-        () => draftSessions.filter((s) => s.status !== "rejected"),
+        () => draftSessions.filter((s) => s.status !== "rejected" && !s._isDefaultScheduleDraft),
         [draftSessions]
     )
     const hasExistingPresentData = useMemo(
@@ -472,6 +553,77 @@ export function AttendanceSessionsDrawer({
         )
     }
 
+    // Persist both existing DB sessions and any unsaved default office schedule draft session(s)
+    const persistSessionsAndDefaultDrafts = async ({
+        sessionsToPersist,
+        initialTargetId,
+        verifyNewDrafts,
+        noteForNewDrafts,
+    }: {
+        sessionsToPersist: any[]
+        initialTargetId: string
+        verifyNewDrafts: boolean
+        noteForNewDrafts?: string
+    }): Promise<string> => {
+        if (!record) return initialTargetId
+        let resolvedId = initialTargetId
+
+        const existingDbSessions = sessionsToPersist.filter((s) => !s._isDefaultScheduleDraft)
+        const unsavedDefaultDrafts = sessionsToPersist.filter(
+            (s) => s._isDefaultScheduleDraft && s.status !== "rejected"
+        )
+
+        if (existingDbSessions.length > 0 && !resolvedId.startsWith("virtual_")) {
+            await batchUpdateMutation.mutateAsync({
+                attendanceId: resolvedId,
+                sessions: existingDbSessions.map((s) => ({
+                    id: s.id,
+                    check_in: s.check_in,
+                    check_out: s.check_out,
+                    status: s.status as any,
+                    remarks: s.remarks,
+                })),
+            })
+        }
+
+        const isHalfDay = selectedDay === "Half Day"
+        const isExtraDay = selectedDay === "Extra Day"
+        const isExtraShift = selectedDay === "Extra Shift (Full)" || selectedDay === "Extra Shift (Half)"
+        const extraShiftType: "full" | "half" | null =
+            selectedDay === "Extra Shift (Full)" ? "full" : selectedDay === "Extra Shift (Half)" ? "half" : null
+        const normalizedDayType: "Present" | "Half Day" | "Extra Day" | "Extra Shift (Full)" | "Extra Shift (Half)" =
+            selectedDay === "Half Day" ||
+            selectedDay === "Extra Day" ||
+            selectedDay === "Extra Shift (Full)" ||
+            selectedDay === "Extra Shift (Half)"
+                ? selectedDay
+                : "Present"
+
+        for (const ds of unsavedDefaultDrafts) {
+            const res: any = await addManualSessionMutation.mutateAsync({
+                id: resolvedId,
+                profileId: record.profile_id,
+                date: record.date,
+                checkIn: ds.check_in,
+                checkOut: ds.check_out || null,
+                dayType: normalizedDayType,
+                verifyImmediately: verifyNewDrafts || ds.status === "verified",
+                isHalfDay,
+                isExtraDay,
+                isExtraShift,
+                extraShiftType,
+                locationLabel: "Office Schedule Default",
+                remarks: noteForNewDrafts || ds.remarks || "Default office schedule session",
+            })
+            if (res?.attendance?.id) {
+                resolvedId = res.attendance.id
+                setActiveRecordId(resolvedId)
+            }
+        }
+
+        return resolvedId
+    }
+
     // Add Manual Session (supports adding MULTIPLE sequential sessions without closing the drawer!)
     const handleCreateManualSession = async (keepOpenForAnother = false) => {
         if (!record) return
@@ -480,8 +632,14 @@ export function AttendanceSessionsDrawer({
             return
         }
         try {
+            const resolvedId = await persistSessionsAndDefaultDrafts({
+                sessionsToPersist: draftSessions.filter((s) => s._isDefaultScheduleDraft),
+                initialTargetId: activeRecordId || record.id,
+                verifyNewDrafts: addSessionForm.verifyImmediately,
+            })
+
             const res: any = await addManualSessionMutation.mutateAsync({
-                id: activeRecordId || record.id,
+                id: resolvedId,
                 profileId: record.profile_id,
                 date: record.date,
                 checkIn: addSessionForm.checkIn,
@@ -531,15 +689,11 @@ export function AttendanceSessionsDrawer({
         const targetId = activeRecordId || record?.id
         if (!targetId) return
         try {
-            await batchUpdateMutation.mutateAsync({
-                attendanceId: targetId,
-                sessions: draftSessions.map((s) => ({
-                    id: s.id,
-                    check_in: s.check_in,
-                    check_out: s.check_out,
-                    status: s.status as any,
-                    remarks: s.remarks,
-                })),
+            await persistSessionsAndDefaultDrafts({
+                sessionsToPersist: draftSessions,
+                initialTargetId: targetId,
+                verifyNewDrafts: false,
+                noteForNewDrafts: dayRemarks.trim() || undefined,
             })
             refreshAndClose("Draft session edits saved!")
         } catch (err: any) {
@@ -603,18 +757,12 @@ export function AttendanceSessionsDrawer({
 
             // 4. Present / Half Day / Extra Day / Extra Shift / Weekly Off / Holiday flow
             const commitPresentSessionsAndVerify = async (sessionsToCommit: any[]) => {
-                if (sessionsToCommit.length > 0 && !targetId.startsWith("virtual_")) {
-                    await batchUpdateMutation.mutateAsync({
-                        attendanceId: targetId,
-                        sessions: sessionsToCommit.map((s) => ({
-                            id: s.id,
-                            check_in: s.check_in,
-                            check_out: s.check_out,
-                            status: s.status as any,
-                            remarks: s.remarks,
-                        })),
-                    })
-                }
+                const resolvedId = await persistSessionsAndDefaultDrafts({
+                    sessionsToPersist: sessionsToCommit,
+                    initialTargetId: targetId,
+                    verifyNewDrafts: selectedStatus === "verified",
+                    noteForNewDrafts: finalNote,
+                })
 
                 const isHalfDay = selectedDay === "Half Day"
                 const isExtraDay = selectedDay === "Extra Day"
@@ -624,7 +772,7 @@ export function AttendanceSessionsDrawer({
 
                 if (selectedDay === "Weekly Off" || selectedDay === "Holiday" || selectedStatus === "pending") {
                     await manualUpdateMutation.mutateAsync({
-                        id: targetId,
+                        id: resolvedId,
                         status: selectedStatus === "pending" ? "pending" : "verified",
                         dayType: selectedDay,
                         isHalfDay,
@@ -638,7 +786,7 @@ export function AttendanceSessionsDrawer({
                 }
 
                 await verifyDayMutation.mutateAsync({
-                    id: targetId,
+                    id: resolvedId,
                     status: "verified",
                     remarks: finalNote,
                     isHalfDay,
@@ -830,12 +978,38 @@ export function AttendanceSessionsDrawer({
                                                 value={selectedDay}
                                                 onValueChange={(val: DaySelection) => {
                                                     setSelectedDay(val)
-                                                    if (val === "Absent") {
-                                                        setSelectedStatus("absent")
-                                                    } else if (val === "On Leave") {
-                                                        setSelectedStatus("verified")
-                                                    } else if (selectedStatus === "absent") {
-                                                        setSelectedStatus("verified")
+                                                    const nextStatus: StatusSelection =
+                                                        val === "Absent"
+                                                            ? "absent"
+                                                            : val === "On Leave" || selectedStatus === "absent"
+                                                                ? "verified"
+                                                                : selectedStatus
+                                                    setSelectedStatus(nextStatus)
+
+                                                    // Clear stale absent auto-remark when converting to a working/leave day
+                                                    if (
+                                                        val !== "Absent" &&
+                                                        (dayRemarks.trim() === "System Generated (Absent)" ||
+                                                            dayRemarks.startsWith("[System] Marked Absent"))
+                                                    ) {
+                                                        setDayRemarks("")
+                                                    }
+
+                                                    // Auto-populate 1 editable default session per office schedule when marking Present with no active sessions
+                                                    if (WORKING_DAY_OPTIONS.includes(val)) {
+                                                        const activeSessions = draftSessions.filter((s) => s.status !== "rejected")
+                                                        if (activeSessions.length === 0 && record) {
+                                                            const defaultSess = buildDefaultOfficeScheduleSession({
+                                                                record,
+                                                                officeSettings: activeOfficeSettings,
+                                                                sessionNumber: draftSessions.length + 1,
+                                                                status: nextStatus === "verified" ? "verified" : "pending",
+                                                            })
+                                                            setDraftSessions((prev) => [...prev, defaultSess])
+                                                        }
+                                                    } else {
+                                                        // Drop unsaved default schedule draft if user switches away to Absent / On Leave / Weekly Off / Holiday
+                                                        setDraftSessions((prev) => prev.filter((s) => !s._isDefaultScheduleDraft))
                                                     }
                                                 }}
                                             >
@@ -898,29 +1072,63 @@ export function AttendanceSessionsDrawer({
                             </div>
                         )}
 
-                        {/* 4 KPI Strip */}
+                        {/* 4 KPI Strip: Leave ALLOTTED / USED / BALANCE when On Leave; otherwise WORKED / DONE / OPEN */}
                         <div className="mt-3 grid grid-cols-2 sm:grid-cols-4 gap-2">
-                            <div className="p-2 rounded-xl border border-slate-200/80 dark:border-slate-800/80 bg-white dark:bg-slate-900/60 flex items-center gap-2">
-                                <Clock className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                                <div className="min-w-0">
-                                    <span className="text-[9px] uppercase font-semibold text-muted-foreground block">WORKED</span>
-                                    <span className="text-xs font-bold tabular-nums">{liveCreditedHours}h</span>
-                                </div>
-                            </div>
-                            <div className="p-2 rounded-xl border border-slate-200/80 dark:border-slate-800/80 bg-white dark:bg-slate-900/60 flex items-center gap-2">
-                                <CheckCheck className="w-3.5 h-3.5 text-purple-600 shrink-0" />
-                                <div className="min-w-0">
-                                    <span className="text-[9px] uppercase font-semibold text-muted-foreground block">DONE</span>
-                                    <span className="text-xs font-bold text-purple-700 dark:text-purple-400">{completedSessionsCount} Done</span>
-                                </div>
-                            </div>
-                            <div className="p-2 rounded-xl border border-slate-200/80 dark:border-slate-800/80 bg-white dark:bg-slate-900/60 flex items-center gap-2">
-                                <LogIn className={cn("w-3.5 h-3.5 shrink-0", openSessionsCount > 0 ? "text-sky-600" : "text-slate-400")} />
-                                <div className="min-w-0">
-                                    <span className="text-[9px] uppercase font-semibold text-muted-foreground block">OPEN</span>
-                                    <span className="text-xs font-bold">{openSessionsCount > 0 ? `${openSessionsCount} Active` : "0 Open"}</span>
-                                </div>
-                            </div>
+                            {selectedDay === "On Leave" ? (
+                                <>
+                                    <div className="p-2 rounded-xl border border-amber-200/80 dark:border-amber-900/50 bg-white dark:bg-slate-900/60 flex items-center gap-2">
+                                        <Plane className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                                        <div className="min-w-0">
+                                            <span className="text-[9px] uppercase font-semibold text-muted-foreground block">ALLOTTED</span>
+                                            <span className="text-xs font-bold tabular-nums">
+                                                {isBalanceLoading ? "..." : (leaveBalance?.allottedTotal ?? "—")}
+                                            </span>
+                                        </div>
+                                    </div>
+                                    <div className="p-2 rounded-xl border border-amber-200/80 dark:border-amber-900/50 bg-white dark:bg-slate-900/60 flex items-center gap-2">
+                                        <Clock className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                                        <div className="min-w-0">
+                                            <span className="text-[9px] uppercase font-semibold text-muted-foreground block">USED</span>
+                                            <span className="text-xs font-bold tabular-nums text-amber-600 dark:text-amber-400">
+                                                {isBalanceLoading ? "..." : (leaveBalance?.usedPaid ?? "—")}
+                                            </span>
+                                        </div>
+                                    </div>
+                                    <div className="p-2 rounded-xl border border-amber-200/80 dark:border-amber-900/50 bg-white dark:bg-slate-900/60 flex items-center gap-2">
+                                        <CheckCircle2 className={cn("w-3.5 h-3.5 shrink-0", remainingPaid > 0 ? "text-emerald-600" : "text-rose-600")} />
+                                        <div className="min-w-0">
+                                            <span className="text-[9px] uppercase font-semibold text-muted-foreground block">BALANCE</span>
+                                            <span className={cn("text-xs font-bold tabular-nums", remainingPaid > 0 ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400")}>
+                                                {isBalanceLoading ? "..." : (leaveBalance?.remainingPaid ?? "—")}
+                                            </span>
+                                        </div>
+                                    </div>
+                                </>
+                            ) : (
+                                <>
+                                    <div className="p-2 rounded-xl border border-slate-200/80 dark:border-slate-800/80 bg-white dark:bg-slate-900/60 flex items-center gap-2">
+                                        <Clock className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                                        <div className="min-w-0">
+                                            <span className="text-[9px] uppercase font-semibold text-muted-foreground block">WORKED</span>
+                                            <span className="text-xs font-bold tabular-nums">{liveCreditedHours}h</span>
+                                        </div>
+                                    </div>
+                                    <div className="p-2 rounded-xl border border-slate-200/80 dark:border-slate-800/80 bg-white dark:bg-slate-900/60 flex items-center gap-2">
+                                        <CheckCheck className="w-3.5 h-3.5 text-purple-600 shrink-0" />
+                                        <div className="min-w-0">
+                                            <span className="text-[9px] uppercase font-semibold text-muted-foreground block">DONE</span>
+                                            <span className="text-xs font-bold text-purple-700 dark:text-purple-400">{completedSessionsCount} Done</span>
+                                        </div>
+                                    </div>
+                                    <div className="p-2 rounded-xl border border-slate-200/80 dark:border-slate-800/80 bg-white dark:bg-slate-900/60 flex items-center gap-2">
+                                        <LogIn className={cn("w-3.5 h-3.5 shrink-0", openSessionsCount > 0 ? "text-sky-600" : "text-slate-400")} />
+                                        <div className="min-w-0">
+                                            <span className="text-[9px] uppercase font-semibold text-muted-foreground block">OPEN</span>
+                                            <span className="text-xs font-bold">{openSessionsCount > 0 ? `${openSessionsCount} Active` : "0 Open"}</span>
+                                        </div>
+                                    </div>
+                                </>
+                            )}
                             <div className="p-2 rounded-xl border border-slate-200/80 dark:border-slate-800/80 bg-white dark:bg-slate-900/60 flex items-center gap-2">
                                 <FileText className="w-3.5 h-3.5 text-amber-600 shrink-0" />
                                 <div className="min-w-0">
@@ -957,25 +1165,6 @@ export function AttendanceSessionsDrawer({
                                             </Badge>
                                         )}
                                     </div>
-
-                                    {leaveBalance && (
-                                        <div className="grid grid-cols-3 gap-2 text-center bg-white/90 dark:bg-slate-950/70 p-3 rounded-xl border border-amber-200/60 dark:border-amber-900/40">
-                                            <div>
-                                                <span className="text-[10px] uppercase font-bold text-muted-foreground block">Allotted</span>
-                                                <span className="text-sm font-black">{leaveBalance.allottedTotal}</span>
-                                            </div>
-                                            <div>
-                                                <span className="text-[10px] uppercase font-bold text-muted-foreground block">Used Paid</span>
-                                                <span className="text-sm font-black text-amber-600">{leaveBalance.usedPaid}</span>
-                                            </div>
-                                            <div>
-                                                <span className="text-[10px] uppercase font-bold text-muted-foreground block">Remaining Paid</span>
-                                                <span className={cn("text-sm font-black", remainingPaid > 0 ? "text-emerald-600" : "text-rose-600")}>
-                                                    {leaveBalance.remainingPaid}
-                                                </span>
-                                            </div>
-                                        </div>
-                                    )}
 
                                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                                         <div className="space-y-1">
@@ -1232,6 +1421,11 @@ export function AttendanceSessionsDrawer({
                                                         )}>
                                                             #{sess.session_number || idx + 1}
                                                         </span>
+                                                        {sess._isDefaultScheduleDraft && (
+                                                            <Badge variant="outline" className="text-[9px] h-4 px-1.5 bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-950/40 dark:text-indigo-300 shrink-0">
+                                                                Office Schedule
+                                                            </Badge>
+                                                        )}
                                                         <div className="flex items-center gap-1.5 text-xs font-semibold">
                                                             <span className="text-emerald-700 dark:text-emerald-400">{sIn}</span>
                                                             <span className="text-muted-foreground/60 text-[11px]">→</span>

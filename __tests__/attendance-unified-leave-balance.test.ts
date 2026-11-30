@@ -354,4 +354,50 @@ describe('Leave cycle windows, Option A LOP conversion, and out-of-area manual a
         expect(result.attendance.working_hours).toBe('0.00')
         expect(updated.some((u) => u.vals?.status === 'rejected')).toBe(true)
     })
+
+    it('persists default office schedule draft ISO timestamps when converting Absent to Present & Verified', async () => {
+        const { inserted, updated } = mockDbWriteBuilders()
+        jest.mocked(SmartCache.getOfficeSettingsCached).mockResolvedValue({ off_days: [0] } as never)
+        jest.mocked(db.query.attendance.findFirst).mockResolvedValue({
+            id: 'att-absent-to-present',
+            profile_id: profileId,
+            date: '2026-11-30',
+            status: 'absent',
+        } as never)
+        jest.mocked(db.query.attendanceSessions.findMany)
+            .mockResolvedValueOnce([] as never)
+            .mockResolvedValueOnce([
+                {
+                    id: 'sess-sched-1',
+                    check_in: new Date('2026-11-30T09:30:00+05:30'),
+                    check_out: new Date('2026-11-30T18:30:00+05:30'),
+                    working_hours: '9.00',
+                    status: 'verified',
+                    session_number: 1,
+                },
+            ] as never)
+
+        const res = await AttendanceService.addManualSession({
+            id: 'att-absent-to-present',
+            profileId,
+            date: '2026-11-30',
+            checkIn: new Date('2026-11-30T09:30:00+05:30').toISOString(),
+            checkOut: new Date('2026-11-30T18:30:00+05:30').toISOString(),
+            dayType: 'Present',
+            locationLabel: 'Office Schedule Default',
+            remarks: 'Default office schedule session (09:30 – 18:30)',
+            verifyImmediately: true,
+            actorId,
+            actorName: 'Admin User',
+        })
+
+        expect(res.session).toMatchObject({
+            session_number: 1,
+            working_hours: '9.00',
+            status: 'verified',
+        })
+        expect(updated.some((u) => u.vals?.status === 'verified')).toBe(true)
+        expect(res.attendance.working_hours).toBe('9.00')
+        expect(inserted.some((i) => i.vals?.working_hours === '9.00' && i.vals?.status === 'verified')).toBe(true)
+    })
 })

@@ -743,6 +743,7 @@ export function AdminAttendanceVerification() {
                 }}
                 record={liveDrawerRecord}
                 initialTab={drawerInitialTab}
+                officeSettings={settings}
                 onSessionUpdated={() => {
                     utils.attendance.getAttendance.invalidate()
                     refetchAttendance()
