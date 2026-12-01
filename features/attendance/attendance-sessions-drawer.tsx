@@ -932,8 +932,8 @@ export function AttendanceSessionsDrawer({
                     className="w-full sm:max-w-[620px] md:max-w-[680px] p-0 flex flex-col h-full bg-white dark:bg-slate-950 border-l border-slate-200/90 dark:border-slate-800/90 shadow-2xl z-50 overflow-hidden"
                 >
                     {/* Header Area */}
-                    <div className="shrink-0 px-3.5 sm:px-4 pt-4 pb-3 border-b border-slate-100 dark:border-slate-800/80 bg-white dark:bg-slate-950">
-                        <div className="flex items-center justify-between pb-2.5 border-b border-slate-100 dark:border-slate-800/60 pr-9">
+                    <div className="shrink-0 px-3.5 sm:px-4 pt-3 pb-2 border-b border-slate-100 dark:border-slate-800/80 bg-white dark:bg-slate-950">
+                        <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800/60 pr-9">
                             <div className="flex items-center gap-2.5">
                                 <div className="p-2 rounded-2xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 ring-1 ring-indigo-500/10">
                                     <SlidersHorizontal className="w-4 h-4" />
@@ -950,38 +950,48 @@ export function AttendanceSessionsDrawer({
                             </div>
                         </div>
 
-                        {/* Row 1: Separate Outer Card for Employee Avatar/Details ONLY + KPI Cards on Right */}
-                        <div className="mt-2.5 flex flex-col sm:flex-row sm:items-stretch justify-between gap-2.5">
+                        {/* Row 1: Compact Outer Card for Employee Avatar (minimal padding, same height) + KPI Cards */}
+                        <div className="mt-2 flex flex-col sm:flex-row sm:items-stretch justify-between gap-2">
                             {employee && (
-                                <div className="flex-1 min-w-0 rounded-xl border border-slate-200/90 dark:border-slate-800/90 bg-slate-50/50 dark:bg-slate-900/50 px-3 py-2 flex items-center gap-2.5 shadow-2xs">
+                                <div className="flex-1 min-w-0 rounded-xl border border-slate-200/90 dark:border-slate-800/90 bg-slate-50/50 dark:bg-slate-900/50 px-2 py-1 flex items-center gap-2 shadow-2xs">
                                     <UserAvatarProfile
                                         user={employee}
-                                        className="h-12 w-12 border border-background shadow-xs shrink-0 rounded-full"
+                                        className="h-[52px] w-[52px] border border-background shadow-xs shrink-0 rounded-full"
                                     />
-                                    <div className="flex flex-col min-w-0">
-                                        <span className="font-semibold text-sm text-foreground leading-tight truncate">
+                                    <div className="flex flex-col min-w-0 gap-0.5">
+                                        <span className="font-semibold text-[13px] text-foreground leading-none truncate">
                                             {employee.full_name}
                                         </span>
-                                        <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
+                                        <div className="flex items-center gap-1 flex-wrap">
                                             {employee.designation?.name && (
                                                 <Badge
                                                     variant="secondary"
-                                                    className="text-[9px] h-4 px-1.5 font-bold uppercase tracking-wider bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300 border-none"
+                                                    className="text-[9px] h-3.5 px-1.5 font-bold uppercase tracking-wider bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300 border-none leading-none"
                                                 >
                                                     {employee.designation.name}
                                                 </Badge>
                                             )}
-                                            <span className="text-[11px] text-muted-foreground font-medium capitalize">
+                                            {(employee.department?.name || employee.designation?.department?.name) && (
+                                                <Badge
+                                                    variant="outline"
+                                                    className="text-[9px] h-3.5 px-1.5 font-semibold uppercase tracking-wider bg-white dark:bg-slate-950 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 leading-none"
+                                                >
+                                                    {employee.department?.name || employee.designation?.department?.name}
+                                                </Badge>
+                                            )}
+                                        </div>
+                                        <div className="flex items-center gap-1.5 flex-wrap">
+                                            <span className="text-[10px] text-muted-foreground font-semibold capitalize leading-none">
                                                 {employee.role || "Employee"}
                                             </span>
                                             {isCurrentlyCheckedIn && (
-                                                <span className="inline-flex items-center gap-1 px-1.5 py-0 rounded-full text-[9px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 leading-none">
                                                     <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
                                                     In Office
                                                 </span>
                                             )}
                                         </div>
-                                        <span className="text-[11px] text-muted-foreground font-medium select-all truncate">
+                                        <span className="text-[10px] text-muted-foreground font-medium select-all truncate leading-none">
                                             {employee.email}
                                         </span>
                                     </div>
@@ -1054,7 +1064,7 @@ export function AttendanceSessionsDrawer({
                         {/* Row 2: Separate Outer Card ONLY for DAY, STATUS & EXTRA SHIFT Dropdowns (equal width distribution) */}
                         <div
                             className={cn(
-                                "mt-2 rounded-xl border border-slate-200/90 dark:border-slate-800/90 bg-slate-50/50 dark:bg-slate-900/50 px-3 py-2 grid grid-cols-1 gap-2.5 shadow-2xs",
+                                "mt-1.5 rounded-xl border border-slate-200/90 dark:border-slate-800/90 bg-slate-50/50 dark:bg-slate-900/50 px-3 py-1.5 grid grid-cols-1 gap-2 shadow-2xs",
                                 WORKING_DAY_OPTIONS.includes(selectedDay) ? "sm:grid-cols-3" : "sm:grid-cols-2"
                             )}
                         >
@@ -1167,7 +1177,7 @@ export function AttendanceSessionsDrawer({
                                             <SelectValue />
                                         </SelectTrigger>
                                         <SelectContent>
-                                            <SelectItem value="none" className="text-xs font-medium">None (Regular)</SelectItem>
+                                            <SelectItem value="none" className="text-xs font-medium">Regular</SelectItem>
                                             <SelectItem value="full" className="text-xs font-semibold text-violet-700">Full (+1.0x)</SelectItem>
                                             <SelectItem value="half" className="text-xs font-semibold text-purple-700">Half (+0.5x)</SelectItem>
                                         </SelectContent>
@@ -1185,11 +1195,11 @@ export function AttendanceSessionsDrawer({
                     </div>
 
                     {/* Dynamic Body: ONLY Leave Details when Day === 'On Leave'; otherwise Sessions & Add Manual Session */}
-                    <div className="flex-1 min-h-0 overflow-y-auto px-3.5 sm:px-4 py-3 space-y-3 custom-scrollbar">
+                    <div className="flex-1 min-h-0 overflow-y-auto px-3.5 sm:px-4 py-2 space-y-2.5 custom-scrollbar">
                         {selectedDay === "On Leave" ? (
                             /* POINT 3: Leave Details View ONLY when Day = On Leave */
-                            <div className="space-y-4">
-                                <div className="p-4 rounded-2xl border border-amber-200/80 dark:border-amber-900/60 bg-amber-50/40 dark:bg-amber-950/20 space-y-3.5">
+                            <div className="space-y-2.5">
+                                <div className="p-3 rounded-2xl border border-amber-200/80 dark:border-amber-900/60 bg-amber-50/40 dark:bg-amber-950/20 space-y-2.5">
                                     <div className="flex items-center justify-between flex-wrap gap-2">
                                         <span className="text-xs font-bold text-amber-900 dark:text-amber-200 flex items-center gap-1.5">
                                             <Plane className="w-4 h-4 text-amber-600" />
@@ -1615,7 +1625,7 @@ export function AttendanceSessionsDrawer({
                     </div>
 
                     {/* Footer Bar (Point 2): Close + Save Draft + Approve & Verify Day */}
-                    <div className="shrink-0 px-3.5 sm:px-4 py-3 border-t border-slate-200/80 dark:border-slate-800/80 bg-white dark:bg-slate-950 flex items-center justify-between gap-3">
+                    <div className="shrink-0 px-3.5 sm:px-4 py-2.5 border-t border-slate-200/80 dark:border-slate-800/80 bg-white dark:bg-slate-950 flex items-center justify-between gap-3">
                         <div className="flex items-center gap-2 text-xs font-medium text-slate-600 dark:text-slate-400">
                             <span
                                 className={cn(
