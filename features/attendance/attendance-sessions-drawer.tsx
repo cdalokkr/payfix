@@ -955,7 +955,7 @@ export function AttendanceSessionsDrawer({
                                 <div className="flex-1 min-w-0 rounded-xl border border-slate-200/90 dark:border-slate-800/90 bg-slate-50/50 dark:bg-slate-900/50 px-3 py-2 flex items-center gap-2.5 shadow-2xs">
                                     <UserAvatarProfile
                                         user={employee}
-                                        className="h-10 w-10 border border-background shadow-xs shrink-0 rounded-full"
+                                        className="h-12 w-12 border border-background shadow-xs shrink-0 rounded-full"
                                     />
                                     <div className="flex flex-col min-w-0">
                                         <span className="font-semibold text-sm text-foreground leading-tight truncate">
@@ -1047,10 +1047,15 @@ export function AttendanceSessionsDrawer({
                             </div>
                         </div>
 
-                        {/* Row 2: Separate Outer Card ONLY for DAY, STATUS & EXTRA SHIFT Dropdowns */}
-                        <div className="mt-2 rounded-xl border border-slate-200/90 dark:border-slate-800/90 bg-slate-50/50 dark:bg-slate-900/50 px-3 py-2 flex flex-wrap items-center gap-2.5 shadow-2xs">
-                            <div className="flex items-center gap-1.5">
-                                <span className="text-[10px] font-bold uppercase text-muted-foreground">Day:</span>
+                        {/* Row 2: Separate Outer Card ONLY for DAY, STATUS & EXTRA SHIFT Dropdowns (equal width distribution) */}
+                        <div
+                            className={cn(
+                                "mt-2 rounded-xl border border-slate-200/90 dark:border-slate-800/90 bg-slate-50/50 dark:bg-slate-900/50 px-3 py-2 grid grid-cols-1 gap-2.5 shadow-2xs",
+                                WORKING_DAY_OPTIONS.includes(selectedDay) ? "sm:grid-cols-3" : "sm:grid-cols-2"
+                            )}
+                        >
+                            <div className="flex items-center gap-2 min-w-0">
+                                <span className="text-xs font-bold uppercase tracking-wide text-muted-foreground shrink-0">Day:</span>
                                 <Select
                                     value={selectedDay}
                                     onValueChange={(val: DaySelection) => {
@@ -1094,7 +1099,7 @@ export function AttendanceSessionsDrawer({
                                         }
                                     }}
                                 >
-                                    <SelectTrigger className="h-7 w-[116px] text-[11px] font-bold rounded-lg bg-white dark:bg-slate-950 border-slate-200 dark:border-slate-700 px-2">
+                                    <SelectTrigger className="flex-1 min-w-0 w-full h-7 text-[11px] font-bold rounded-lg bg-white dark:bg-slate-950 border-slate-200 dark:border-slate-700 px-2">
                                         <SelectValue />
                                     </SelectTrigger>
                                     <SelectContent>
@@ -1107,8 +1112,8 @@ export function AttendanceSessionsDrawer({
                                 </Select>
                             </div>
 
-                            <div className="flex items-center gap-1.5">
-                                <span className="text-[10px] font-bold uppercase text-muted-foreground">Status:</span>
+                            <div className="flex items-center gap-2 min-w-0">
+                                <span className="text-xs font-bold uppercase tracking-wide text-muted-foreground shrink-0">Status:</span>
                                 <Select
                                     value={selectedStatus}
                                     onValueChange={(val: StatusSelection) => {
@@ -1121,7 +1126,7 @@ export function AttendanceSessionsDrawer({
                                 >
                                     <SelectTrigger
                                         className={cn(
-                                            "h-7 w-[100px] text-[11px] font-bold rounded-lg px-2 capitalize",
+                                            "flex-1 min-w-0 w-full h-7 text-[11px] font-bold rounded-lg px-2 capitalize",
                                             selectedStatus === "verified"
                                                 ? "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300"
                                                 : selectedStatus === "rejected" || selectedStatus === "absent"
@@ -1141,15 +1146,15 @@ export function AttendanceSessionsDrawer({
                             </div>
 
                             {WORKING_DAY_OPTIONS.includes(selectedDay) && (
-                                <div className="flex items-center gap-1.5">
-                                    <span className="text-[10px] font-bold uppercase text-muted-foreground">Extra Shift:</span>
+                                <div className="flex items-center gap-2 min-w-0">
+                                    <span className="text-xs font-bold uppercase tracking-wide text-muted-foreground shrink-0">Extra Shift:</span>
                                     <Select
                                         value={selectedExtraShift}
                                         onValueChange={(val: ExtraShiftSelection) => setSelectedExtraShift(val)}
                                     >
                                         <SelectTrigger
                                             className={cn(
-                                                "h-7 w-[124px] text-[11px] font-bold rounded-lg px-2",
+                                                "flex-1 min-w-0 w-full h-7 text-[11px] font-bold rounded-lg px-2",
                                                 selectedExtraShift !== "none"
                                                     ? "bg-violet-50 text-violet-700 border-violet-300 dark:bg-violet-950/40 dark:text-violet-300"
                                                     : "bg-white dark:bg-slate-950 border-slate-200 dark:border-slate-700"
@@ -1194,10 +1199,10 @@ export function AttendanceSessionsDrawer({
                                     </div>
 
                                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                                        <div className="space-y-1">
-                                            <Label className="text-[11px] font-bold uppercase text-muted-foreground">Leave Type</Label>
+                                        <div className="flex items-center gap-2 min-w-0">
+                                            <Label className="text-xs font-bold uppercase tracking-wide text-muted-foreground shrink-0">Leave Type:</Label>
                                             <Select value={urgentLeaveType} onValueChange={setUrgentLeaveType}>
-                                                <SelectTrigger className="h-9 text-xs bg-white dark:bg-slate-950">
+                                                <SelectTrigger className="flex-1 min-w-0 w-full h-8 text-xs font-semibold bg-white dark:bg-slate-950">
                                                     <SelectValue />
                                                 </SelectTrigger>
                                                 <SelectContent>
@@ -1210,13 +1215,13 @@ export function AttendanceSessionsDrawer({
                                             </Select>
                                         </div>
 
-                                        <div className="space-y-1">
-                                            <Label className="text-[11px] font-bold uppercase text-muted-foreground">Leave Duration</Label>
+                                        <div className="flex items-center gap-2 min-w-0">
+                                            <Label className="text-xs font-bold uppercase tracking-wide text-muted-foreground shrink-0">Leave Duration:</Label>
                                             <Select
                                                 value={urgentLeaveHalfDay ? "half" : "full"}
                                                 onValueChange={(v) => setUrgentLeaveHalfDay(v === "half")}
                                             >
-                                                <SelectTrigger className="h-9 text-xs bg-white dark:bg-slate-950">
+                                                <SelectTrigger className="flex-1 min-w-0 w-full h-8 text-xs font-semibold bg-white dark:bg-slate-950">
                                                     <SelectValue />
                                                 </SelectTrigger>
                                                 <SelectContent>
@@ -1629,7 +1634,7 @@ export function AttendanceSessionsDrawer({
                             <Button
                                 size="sm"
                                 variant="secondary"
-                                className="h-9 px-4 rounded-xl text-xs font-bold"
+                                className="h-9 px-4 rounded-xl text-xs font-bold hover:bg-[#EA580C] hover:text-white transition-colors"
                                 onClick={() => onOpenChange(false)}
                                 disabled={isBusy}
                             >
