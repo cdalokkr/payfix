@@ -94,9 +94,21 @@ export class AttendanceService {
                     sex: true
                 },
                 with: {
+                    department: {
+                        columns: {
+                            name: true
+                        }
+                    },
                     designation: {
                         columns: {
                             name: true
+                        },
+                        with: {
+                            department: {
+                                columns: {
+                                    name: true
+                                }
+                            }
                         }
                     }
                 }
@@ -175,7 +187,8 @@ export class AttendanceService {
                     role: profile.role,
                     avatar_url: profile.avatar_url,
                     sex: profile.sex,
-                    designation: profile.designation
+                    designation: profile.designation,
+                    department: profile.department || profile.designation?.department || null
                 } : null
             })
         }
@@ -261,7 +274,8 @@ export class AttendanceService {
                             role: profile.role,
                             avatar_url: profile.avatar_url,
                             sex: profile.sex,
-                            designation: profile.designation
+                            designation: profile.designation,
+                            department: profile.department || profile.designation?.department || null
                         }
                     })
                 }
