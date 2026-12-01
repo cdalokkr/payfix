@@ -49,6 +49,7 @@ import { format, isValid } from "date-fns"
 import { motion, AnimatePresence } from "framer-motion"
 import { cn } from "@/lib/utils"
 import { ActionButton, EditButton } from "@/components/ui/action-button"
+import { CompactMetricCard } from "@/components/dashboard/compact-metric-card"
 import { UserAvatarProfile } from "@/components/user-avatar-profile"
 import { trpc } from "@/lib/trpc/client"
 import { toast } from "sonner"
@@ -987,61 +988,64 @@ export function AttendanceSessionsDrawer({
                                 </div>
                             )}
 
-                            {/* KPI Cards on Right of Employee Card */}
+                            {/* KPI Cards on Right of Employee Card (reusing CompactMetricCard for project-wide symmetry) */}
                             <div className="grid grid-cols-3 gap-1.5 shrink-0">
                                 {selectedDay === "On Leave" ? (
                                     <>
-                                        <div className="min-w-[82px] sm:min-w-[90px] px-2.5 py-2 rounded-xl border border-amber-200/80 dark:border-amber-900/50 bg-white dark:bg-slate-950 flex items-center gap-1.5 shadow-2xs">
-                                            <Plane className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
-                                            <div className="min-w-0">
-                                                <span className="text-[10px] uppercase font-bold tracking-wide text-muted-foreground block leading-none">ALLOTTED</span>
-                                                <span className="text-xs font-extrabold tabular-nums leading-tight mt-0.5 block">
-                                                    {isBalanceLoading ? "..." : (leaveBalance?.allottedTotal ?? "—")}
-                                                </span>
-                                            </div>
-                                        </div>
-                                        <div className="min-w-[82px] sm:min-w-[90px] px-2.5 py-2 rounded-xl border border-amber-200/80 dark:border-amber-900/50 bg-white dark:bg-slate-950 flex items-center gap-1.5 shadow-2xs">
-                                            <Clock className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                                            <div className="min-w-0">
-                                                <span className="text-[10px] uppercase font-bold tracking-wide text-muted-foreground block leading-none">USED</span>
-                                                <span className="text-xs font-extrabold tabular-nums text-amber-600 dark:text-amber-400 leading-tight mt-0.5 block">
-                                                    {isBalanceLoading ? "..." : (leaveBalance?.usedPaid ?? "—")}
-                                                </span>
-                                            </div>
-                                        </div>
-                                        <div className="min-w-[82px] sm:min-w-[90px] px-2.5 py-2 rounded-xl border border-amber-200/80 dark:border-amber-900/50 bg-white dark:bg-slate-950 flex items-center gap-1.5 shadow-2xs">
-                                            <CheckCircle2 className={cn("w-3.5 h-3.5 shrink-0", remainingPaid > 0 ? "text-emerald-600" : "text-rose-600")} />
-                                            <div className="min-w-0">
-                                                <span className="text-[10px] uppercase font-bold tracking-wide text-muted-foreground block leading-none">BALANCE</span>
-                                                <span className={cn("text-xs font-extrabold tabular-nums leading-tight mt-0.5 block", remainingPaid > 0 ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400")}>
-                                                    {isBalanceLoading ? "..." : (leaveBalance?.remainingPaid ?? "—")}
-                                                </span>
-                                            </div>
-                                        </div>
+                                        <CompactMetricCard
+                                            compact
+                                            label="ALLOTTED"
+                                            value={leaveBalance?.allottedTotal ?? "—"}
+                                            icon={Plane}
+                                            theme="indigo"
+                                            loading={isBalanceLoading}
+                                            className="min-w-[84px] sm:min-w-[92px]"
+                                        />
+                                        <CompactMetricCard
+                                            compact
+                                            label="USED"
+                                            value={leaveBalance?.usedPaid ?? "—"}
+                                            icon={Clock}
+                                            theme="amber"
+                                            loading={isBalanceLoading}
+                                            className="min-w-[84px] sm:min-w-[92px]"
+                                        />
+                                        <CompactMetricCard
+                                            compact
+                                            label="BALANCE"
+                                            value={leaveBalance?.remainingPaid ?? "—"}
+                                            icon={CheckCircle2}
+                                            theme={remainingPaid > 0 ? "emerald" : "rose"}
+                                            loading={isBalanceLoading}
+                                            className="min-w-[84px] sm:min-w-[92px]"
+                                        />
                                     </>
                                 ) : (
                                     <>
-                                        <div className="min-w-[84px] sm:min-w-[92px] px-2.5 py-2 rounded-xl border border-slate-200/90 dark:border-slate-800/80 bg-white dark:bg-slate-950 flex items-center gap-1.5 shadow-2xs">
-                                            <Clock className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                                            <div className="min-w-0">
-                                                <span className="text-[10px] uppercase font-bold tracking-wide text-muted-foreground block leading-none">WORKED</span>
-                                                <span className="text-xs font-extrabold tabular-nums leading-tight mt-0.5 block">{liveCreditedHours}h</span>
-                                            </div>
-                                        </div>
-                                        <div className="min-w-[84px] sm:min-w-[92px] px-2.5 py-2 rounded-xl border border-slate-200/90 dark:border-slate-800/80 bg-white dark:bg-slate-950 flex items-center gap-1.5 shadow-2xs">
-                                            <CheckCheck className="w-3.5 h-3.5 text-purple-600 shrink-0" />
-                                            <div className="min-w-0">
-                                                <span className="text-[10px] uppercase font-bold tracking-wide text-muted-foreground block leading-none">DONE</span>
-                                                <span className="text-xs font-extrabold text-purple-700 dark:text-purple-400 leading-tight mt-0.5 block">{completedSessionsCount} Done</span>
-                                            </div>
-                                        </div>
-                                        <div className="min-w-[84px] sm:min-w-[92px] px-2.5 py-2 rounded-xl border border-slate-200/90 dark:border-slate-800/80 bg-white dark:bg-slate-950 flex items-center gap-1.5 shadow-2xs">
-                                            <LogIn className={cn("w-3.5 h-3.5 shrink-0", openSessionsCount > 0 ? "text-sky-600" : "text-slate-400")} />
-                                            <div className="min-w-0">
-                                                <span className="text-[10px] uppercase font-bold tracking-wide text-muted-foreground block leading-none">OPEN</span>
-                                                <span className="text-xs font-extrabold leading-tight mt-0.5 block">{openSessionsCount > 0 ? `${openSessionsCount} Active` : "0 Open"}</span>
-                                            </div>
-                                        </div>
+                                        <CompactMetricCard
+                                            compact
+                                            label="WORKED"
+                                            value={`${liveCreditedHours}h`}
+                                            icon={Clock}
+                                            theme="emerald"
+                                            className="min-w-[88px] sm:min-w-[96px]"
+                                        />
+                                        <CompactMetricCard
+                                            compact
+                                            label="DONE"
+                                            value={completedSessionsCount}
+                                            icon={CheckCheck}
+                                            theme="purple"
+                                            className="min-w-[84px] sm:min-w-[92px]"
+                                        />
+                                        <CompactMetricCard
+                                            compact
+                                            label="OPEN"
+                                            value={openSessionsCount}
+                                            icon={LogIn}
+                                            theme={openSessionsCount > 0 ? "blue" : "amber"}
+                                            className="min-w-[84px] sm:min-w-[92px]"
+                                        />
                                     </>
                                 )}
                             </div>

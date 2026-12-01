@@ -17,6 +17,7 @@ interface CompactMetricCardProps {
     onClick?: () => void
     active?: boolean
     subtitle?: string
+    compact?: boolean
 }
 
 const THEME_MAP: Record<MetricTheme, { color: string; bg: string; border: string; hoverBg: string; hoverBorder: string }> = {
@@ -43,6 +44,7 @@ export function CompactMetricCard({
     onClick,
     active = false,
     subtitle,
+    compact = false,
 }: CompactMetricCardProps) {
     const { color, bg, border, hoverBg, hoverBorder } = THEME_MAP[theme]
 
@@ -56,7 +58,8 @@ export function CompactMetricCard({
             role={onClick ? "button" : undefined}
             tabIndex={onClick ? 0 : undefined}
             className={cn(
-                "flex flex-col p-3 rounded-xl border transition-all duration-300 relative overflow-hidden select-none",
+                "flex flex-col rounded-xl border transition-all duration-300 relative overflow-hidden select-none",
+                compact ? "p-2" : "p-3",
                 "bg-background/50 hover:bg-background/90",
                 "group shadow-xs w-full",
                 onClick ? "cursor-pointer" : "cursor-default",
@@ -66,22 +69,23 @@ export function CompactMetricCard({
                 className
             )}
         >
-            <div className="flex items-center justify-between mb-2">
+            <div className={cn("flex items-center justify-between gap-1.5", compact ? "mb-1.5" : "mb-2")}>
                 <div className={cn(
-                    "p-1.5 rounded-lg transition-transform duration-300 group-hover:scale-110",
+                    "rounded-lg transition-transform duration-300 group-hover:scale-110 shrink-0",
+                    compact ? "p-1" : "p-1.5",
                     bg,
                     color
                 )}>
                     {React.isValidElement(Icon) ? (
                         Icon
                     ) : (
-                        <Icon size={24} weight="duotone" className="h-5 w-5" />
+                        <Icon size={compact ? 16 : 24} weight="duotone" className={compact ? "h-4 w-4" : "h-5 w-5"} />
                     )}
                 </div>
                 {loading ? (
-                    <div className="h-7 w-10 bg-muted/40 rounded-md animate-pulse self-center" />
+                    <div className={cn("bg-muted/40 rounded-md animate-pulse self-center", compact ? "h-5 w-8" : "h-7 w-10")} />
                 ) : (
-                    <span className={cn("text-2xl font-black tabular-nums tracking-tight", color)}>{value}</span>
+                    <span className={cn("font-black tabular-nums tracking-tight", compact ? "text-base sm:text-lg leading-none" : "text-2xl", color)}>{value}</span>
                 )}
             </div>
             <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground truncate">
