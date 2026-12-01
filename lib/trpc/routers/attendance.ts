@@ -296,6 +296,7 @@ export const attendanceRouter = router({
             status: z.enum(['verified', 'rejected']),
             remarks: z.string().optional(),
             isHalfDay: z.boolean().optional(),
+            isExtraDay: z.boolean().optional(),
             isExtraShift: z.boolean().optional(),
             extraShiftType: z.enum(['full', 'half']).nullable().optional(),
         }))
@@ -305,6 +306,7 @@ export const attendanceRouter = router({
                 status: input.status,
                 remarks: input.remarks,
                 isHalfDay: input.isHalfDay,
+                isExtraDay: input.isExtraDay,
                 isExtraShift: input.isExtraShift,
                 extraShiftType: input.extraShiftType,
                 verifiedBy: ctx.profile.id,

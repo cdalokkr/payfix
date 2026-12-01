@@ -243,6 +243,7 @@ export function AdminAttendanceVerification() {
                         status: action,
                         remarks: record?.remarks ?? undefined,
                         isHalfDay: record?.is_half_day ?? undefined,
+                        isExtraDay: record?.is_extra_day ?? undefined,
                         isExtraShift: record?.is_extra_shift ?? undefined,
                         extraShiftType: record?.extra_shift_type ?? undefined
                     })
@@ -460,10 +461,16 @@ export function AdminAttendanceVerification() {
                 }
             }
             
-            // Match day type dropdown filter
+            // Match day type dropdown filter (including separate Extra Shift add-on filter compatibility)
             let matchesDayType = true;
             if (dayTypeFilter !== 'all') {
-                matchesDayType = getRecordDayType(record) === dayTypeFilter;
+                if (dayTypeFilter === 'Extra Shift (Full)') {
+                    matchesDayType = Boolean(record.is_extra_shift && record.extra_shift_type !== 'half');
+                } else if (dayTypeFilter === 'Extra Shift (Half)') {
+                    matchesDayType = Boolean(record.is_extra_shift && record.extra_shift_type === 'half');
+                } else {
+                    matchesDayType = getRecordDayType(record) === dayTypeFilter;
+                }
             }
             
             return matchesVerification && matchesDayType;

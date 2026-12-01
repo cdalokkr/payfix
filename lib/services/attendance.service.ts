@@ -951,6 +951,7 @@ export class AttendanceService {
         status,
         remarks,
         isHalfDay,
+        isExtraDay,
         isExtraShift,
         extraShiftType,
         verifiedBy,
@@ -960,6 +961,7 @@ export class AttendanceService {
         status: 'verified' | 'rejected'
         remarks?: string
         isHalfDay?: boolean
+        isExtraDay?: boolean
         isExtraShift?: boolean
         extraShiftType?: 'full' | 'half' | null
         verifiedBy: string
@@ -981,44 +983,19 @@ export class AttendanceService {
             if (existing) {
                 recordId = existing.id
             } else {
-                const [settings, closures, allLocations] = await Promise.all([
-                    SmartCache.getOfficeSettingsCached(),
-                    SmartCache.getOfficeClosuresCached(),
-                    SmartCache.getOfficeLocationsCached()
-                ])
-                const profileRecentRecord = await db.query.attendance.findFirst({
-                    where: and(
-                        eq(attendance.profile_id, profileId),
-                        isNotNull(attendance.location_id)
-                    ),
-                    columns: { location_id: true }
-                })
-                const empLocation = profileRecentRecord?.location_id 
-                    ? allLocations.find(l => l.id === profileRecentRecord.location_id)
-                    : (allLocations.length === 1 ? allLocations[0] : null)
-
-                const offDays = (empLocation?.off_days && empLocation.off_days.length > 0)
-                    ? empLocation.off_days
-                    : (settings?.off_days || [0])
-
-                const dayOfWeek = getWeekdayFromYYYYMMDD(recordDate)
-                const isOffDay = offDays.includes(dayOfWeek)
-                const isHoliday = closures?.some(c => 
-                    c.date === recordDate && 
-                    (!c.location_id || (empLocation && c.location_id === empLocation.id))
-                )
-                const isExtraDay = (isOffDay || isHoliday) ? true : false
+                const schedCtx = await this.resolveEmployeeDayScheduleContext(profileId, recordDate)
+                const resolvedVirtualExtraDay = isExtraDay ?? schedCtx.isExtraDay
 
                 const [inserted] = await db.insert(attendance).values({
                     profile_id: profileId,
                     date: recordDate,
-                    location_id: empLocation?.id || null,
+                    location_id: schedCtx.empLocation?.id || null,
                     check_in: null,
                     check_out: null,
                     status: 'pending',
                     remarks: remarks || 'System generated from virtual log verification',
                     source: 'bulk',
-                    is_extra_day: isExtraDay,
+                    is_extra_day: resolvedVirtualExtraDay,
                     is_half_day: isHalfDay ?? false,
                     updated_at: new Date()
                 }).returning()
@@ -1032,6 +1009,25 @@ export class AttendanceService {
             is_half_day: isHalfDay ?? false,
             verified_by: verifiedBy,
             updated_at: new Date()
+        }
+
+        if (isExtraDay !== undefined) {
+            updatePayload.is_extra_day = isExtraDay
+        } else if (status === 'verified') {
+            const currentRow = await db.query.attendance.findFirst({
+                where: eq(attendance.id, recordId),
+                columns: { profile_id: true, date: true, location_id: true, is_extra_day: true },
+            })
+            if (currentRow && !currentRow.is_extra_day) {
+                const schedCtx = await this.resolveEmployeeDayScheduleContext(
+                    currentRow.profile_id,
+                    currentRow.date,
+                    currentRow.location_id ?? null
+                )
+                if (schedCtx.isExtraDay) {
+                    updatePayload.is_extra_day = true
+                }
+            }
         }
 
         if (isExtraShift !== undefined) {
@@ -1936,39 +1932,60 @@ export class AttendanceService {
         })
         if (existing) return existing
 
+        const schedCtx = await this.resolveEmployeeDayScheduleContext(targetProfileId, targetDate)
+
+        const [inserted] = await db.insert(attendance).values({
+            profile_id: targetProfileId,
+            date: targetDate,
+            location_id: schedCtx.empLocation?.id || null,
+            status: initialStatus,
+            remarks: initialRemarks,
+            source: 'manual',
+            is_extra_day: schedCtx.isExtraDay,
+            updated_at: new Date(),
+        }).returning()
+        return inserted
+    }
+
+    /**
+     * Shared holiday / weekly-off detector for a tenant employee & date.
+     */
+    private static async resolveEmployeeDayScheduleContext(
+        profileId: string,
+        date: string,
+        knownLocationId?: string | null
+    ) {
         const [settings, closures, allLocations] = await Promise.all([
             SmartCache.getOfficeSettingsCached(),
             SmartCache.getOfficeClosuresCached(),
             SmartCache.getOfficeLocationsCached(),
         ])
-        const recent = await db.query.attendance.findFirst({
-            where: and(eq(attendance.profile_id, targetProfileId), isNotNull(attendance.location_id)),
-            columns: { location_id: true },
-        })
-        const empLocation = recent?.location_id
-            ? allLocations.find((l: any) => l.id === recent.location_id)
+        let locId = knownLocationId
+        if (locId === undefined) {
+            const recent = await db.query.attendance.findFirst({
+                where: and(eq(attendance.profile_id, profileId), isNotNull(attendance.location_id)),
+                columns: { location_id: true },
+            })
+            locId = recent?.location_id ?? null
+        }
+        const empLocation = locId
+            ? allLocations.find((l: any) => l.id === locId)
             : (allLocations.length === 1 ? allLocations[0] : null)
 
         const offDays = (empLocation?.off_days && empLocation.off_days.length > 0)
             ? empLocation.off_days
             : (settings?.off_days || [0])
-        const dayOfWeek = getWeekdayFromYYYYMMDD(targetDate)
+        const dayOfWeek = getWeekdayFromYYYYMMDD(date)
         const isOffDay = offDays.includes(dayOfWeek)
-        const isHoliday = closures?.some((c: any) =>
-            c.date === targetDate && (!c.location_id || (empLocation && c.location_id === empLocation.id))
-        )
-
-        const [inserted] = await db.insert(attendance).values({
-            profile_id: targetProfileId,
-            date: targetDate,
-            location_id: empLocation?.id || null,
-            status: initialStatus,
-            remarks: initialRemarks,
-            source: 'manual',
-            is_extra_day: Boolean(isOffDay || isHoliday),
-            updated_at: new Date(),
-        }).returning()
-        return inserted
+        const isHoliday = Boolean(closures?.some((c: any) =>
+            c.date === date && (!c.location_id || (empLocation && c.location_id === empLocation.id))
+        ))
+        return {
+            empLocation,
+            isOffDay,
+            isHoliday,
+            isExtraDay: Boolean(isOffDay || isHoliday),
+        }
     }
 
     /**
@@ -2112,7 +2129,17 @@ export class AttendanceService {
         }).returning()
 
         const resolvedHalfDay = isHalfDay ?? (dayType === 'Half Day')
-        const resolvedExtraDay = isExtraDay ?? (dayType === 'Extra Day' ? true : parent.is_extra_day)
+        let resolvedExtraDay = isExtraDay ?? (dayType === 'Extra Day' ? true : parent.is_extra_day)
+        if (!resolvedExtraDay && isExtraDay === undefined && !resolvedHalfDay) {
+            const schedCtx = await this.resolveEmployeeDayScheduleContext(
+                parent.profile_id,
+                parent.date,
+                parent.location_id ?? null
+            )
+            if (schedCtx.isExtraDay) {
+                resolvedExtraDay = true
+            }
+        }
         const resolvedExtraShift = isExtraShift ?? (dayType === 'Extra Shift (Full)' || dayType === 'Extra Shift (Half)')
         const resolvedExtraShiftType = extraShiftType ?? (
             dayType === 'Extra Shift (Full)' ? 'full' : dayType === 'Extra Shift (Half)' ? 'half' : null
