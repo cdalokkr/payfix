@@ -949,108 +949,108 @@ export function AttendanceSessionsDrawer({
                             </div>
                         </div>
 
-                        {/* Row 1 (Employee Avatar Row): Left = Avatar & Employee Info | Right = WORKED / DONE / OPEN (or ALLOTTED / USED / BALANCE on Leave) */}
-                        {employee && (
-                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3">
-                                <div className="flex items-center gap-3 min-w-0">
-                                    <UserAvatarProfile
-                                        user={employee}
-                                        className="h-10 w-10 border border-background shadow-xs shrink-0 rounded-full"
-                                    />
-                                    <div className="flex flex-col min-w-0">
-                                        <span className="font-semibold text-sm text-foreground leading-tight truncate">
-                                            {employee.full_name}
-                                        </span>
-                                        <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
-                                            {employee.designation?.name && (
-                                                <Badge
-                                                    variant="secondary"
-                                                    className="text-[9px] h-4 px-1.5 font-bold uppercase tracking-wider bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300 border-none"
-                                                >
-                                                    {employee.designation.name}
-                                                </Badge>
-                                            )}
-                                            <span className="text-[11px] text-muted-foreground font-medium capitalize">
-                                                {employee.role || "Employee"}
+                        {/* Unified Outer Profile & Controls Card: Row 1 (Avatar + Larger KPI Cards) + Row 2 (Day / Status / Extra Shift) */}
+                        <div className="mt-3 rounded-2xl border border-slate-200/90 dark:border-slate-800/90 bg-slate-50/40 dark:bg-slate-900/40 p-3 space-y-2.5">
+                            {employee && (
+                                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                    <div className="flex items-center gap-3 min-w-0">
+                                        <UserAvatarProfile
+                                            user={employee}
+                                            className="h-10 w-10 border border-background shadow-xs shrink-0 rounded-full"
+                                        />
+                                        <div className="flex flex-col min-w-0">
+                                            <span className="font-semibold text-sm text-foreground leading-tight truncate">
+                                                {employee.full_name}
                                             </span>
-                                            {isCurrentlyCheckedIn && (
-                                                <span className="inline-flex items-center gap-1 px-1.5 py-0 rounded-full text-[9px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                                                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                                                    In Office
+                                            <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
+                                                {employee.designation?.name && (
+                                                    <Badge
+                                                        variant="secondary"
+                                                        className="text-[9px] h-4 px-1.5 font-bold uppercase tracking-wider bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300 border-none"
+                                                    >
+                                                        {employee.designation.name}
+                                                    </Badge>
+                                                )}
+                                                <span className="text-[11px] text-muted-foreground font-medium capitalize">
+                                                    {employee.role || "Employee"}
                                                 </span>
-                                            )}
+                                                {isCurrentlyCheckedIn && (
+                                                    <span className="inline-flex items-center gap-1 px-1.5 py-0 rounded-full text-[9px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                                        <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                                                        In Office
+                                                    </span>
+                                                )}
+                                            </div>
+                                            <span className="text-[11px] text-muted-foreground font-medium select-all truncate">
+                                                {employee.email}
+                                            </span>
                                         </div>
-                                        <span className="text-[11px] text-muted-foreground font-medium select-all truncate">
-                                            {employee.email}
-                                        </span>
+                                    </div>
+
+                                    {/* Wider KPI Cards with Larger Headings */}
+                                    <div className="grid grid-cols-3 gap-2 shrink-0">
+                                        {selectedDay === "On Leave" ? (
+                                            <>
+                                                <div className="min-w-[86px] sm:min-w-[94px] px-3 py-2 rounded-xl border border-amber-200/80 dark:border-amber-900/50 bg-white dark:bg-slate-950 flex items-center gap-2 shadow-2xs">
+                                                    <Plane className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                                                    <div className="min-w-0">
+                                                        <span className="text-[10px] uppercase font-bold tracking-wide text-muted-foreground block leading-none">ALLOTTED</span>
+                                                        <span className="text-xs font-extrabold tabular-nums leading-tight mt-0.5 block">
+                                                            {isBalanceLoading ? "..." : (leaveBalance?.allottedTotal ?? "—")}
+                                                        </span>
+                                                    </div>
+                                                </div>
+                                                <div className="min-w-[86px] sm:min-w-[94px] px-3 py-2 rounded-xl border border-amber-200/80 dark:border-amber-900/50 bg-white dark:bg-slate-950 flex items-center gap-2 shadow-2xs">
+                                                    <Clock className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                                                    <div className="min-w-0">
+                                                        <span className="text-[10px] uppercase font-bold tracking-wide text-muted-foreground block leading-none">USED</span>
+                                                        <span className="text-xs font-extrabold tabular-nums text-amber-600 dark:text-amber-400 leading-tight mt-0.5 block">
+                                                            {isBalanceLoading ? "..." : (leaveBalance?.usedPaid ?? "—")}
+                                                        </span>
+                                                    </div>
+                                                </div>
+                                                <div className="min-w-[86px] sm:min-w-[94px] px-3 py-2 rounded-xl border border-amber-200/80 dark:border-amber-900/50 bg-white dark:bg-slate-950 flex items-center gap-2 shadow-2xs">
+                                                    <CheckCircle2 className={cn("w-3.5 h-3.5 shrink-0", remainingPaid > 0 ? "text-emerald-600" : "text-rose-600")} />
+                                                    <div className="min-w-0">
+                                                        <span className="text-[10px] uppercase font-bold tracking-wide text-muted-foreground block leading-none">BALANCE</span>
+                                                        <span className={cn("text-xs font-extrabold tabular-nums leading-tight mt-0.5 block", remainingPaid > 0 ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400")}>
+                                                            {isBalanceLoading ? "..." : (leaveBalance?.remainingPaid ?? "—")}
+                                                        </span>
+                                                    </div>
+                                                </div>
+                                            </>
+                                        ) : (
+                                            <>
+                                                <div className="min-w-[88px] sm:min-w-[96px] px-3 py-2 rounded-xl border border-slate-200/90 dark:border-slate-800/80 bg-white dark:bg-slate-950 flex items-center gap-2 shadow-2xs">
+                                                    <Clock className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                                                    <div className="min-w-0">
+                                                        <span className="text-[10px] uppercase font-bold tracking-wide text-muted-foreground block leading-none">WORKED</span>
+                                                        <span className="text-xs font-extrabold tabular-nums leading-tight mt-0.5 block">{liveCreditedHours}h</span>
+                                                    </div>
+                                                </div>
+                                                <div className="min-w-[88px] sm:min-w-[96px] px-3 py-2 rounded-xl border border-slate-200/90 dark:border-slate-800/80 bg-white dark:bg-slate-950 flex items-center gap-2 shadow-2xs">
+                                                    <CheckCheck className="w-3.5 h-3.5 text-purple-600 shrink-0" />
+                                                    <div className="min-w-0">
+                                                        <span className="text-[10px] uppercase font-bold tracking-wide text-muted-foreground block leading-none">DONE</span>
+                                                        <span className="text-xs font-extrabold text-purple-700 dark:text-purple-400 leading-tight mt-0.5 block">{completedSessionsCount} Done</span>
+                                                    </div>
+                                                </div>
+                                                <div className="min-w-[88px] sm:min-w-[96px] px-3 py-2 rounded-xl border border-slate-200/90 dark:border-slate-800/80 bg-white dark:bg-slate-950 flex items-center gap-2 shadow-2xs">
+                                                    <LogIn className={cn("w-3.5 h-3.5 shrink-0", openSessionsCount > 0 ? "text-sky-600" : "text-slate-400")} />
+                                                    <div className="min-w-0">
+                                                        <span className="text-[10px] uppercase font-bold tracking-wide text-muted-foreground block leading-none">OPEN</span>
+                                                        <span className="text-xs font-extrabold leading-tight mt-0.5 block">{openSessionsCount > 0 ? `${openSessionsCount} Active` : "0 Open"}</span>
+                                                    </div>
+                                                </div>
+                                            </>
+                                        )}
                                     </div>
                                 </div>
+                            )}
 
-                                {/* Compact 3-Card KPI Metrics inline inside Avatar Row */}
-                                <div className="grid grid-cols-3 gap-1.5 shrink-0">
-                                    {selectedDay === "On Leave" ? (
-                                        <>
-                                            <div className="px-2.5 py-1.5 rounded-xl border border-amber-200/80 dark:border-amber-900/50 bg-amber-50/30 dark:bg-slate-900/60 flex items-center gap-1.5">
-                                                <Plane className="w-3 h-3 text-indigo-600 shrink-0" />
-                                                <div className="min-w-0">
-                                                    <span className="text-[8px] uppercase font-bold text-muted-foreground block leading-none">ALLOTTED</span>
-                                                    <span className="text-[11px] font-bold tabular-nums leading-tight">
-                                                        {isBalanceLoading ? "..." : (leaveBalance?.allottedTotal ?? "—")}
-                                                    </span>
-                                                </div>
-                                            </div>
-                                            <div className="px-2.5 py-1.5 rounded-xl border border-amber-200/80 dark:border-amber-900/50 bg-amber-50/30 dark:bg-slate-900/60 flex items-center gap-1.5">
-                                                <Clock className="w-3 h-3 text-amber-600 shrink-0" />
-                                                <div className="min-w-0">
-                                                    <span className="text-[8px] uppercase font-bold text-muted-foreground block leading-none">USED</span>
-                                                    <span className="text-[11px] font-bold tabular-nums text-amber-600 dark:text-amber-400 leading-tight">
-                                                        {isBalanceLoading ? "..." : (leaveBalance?.usedPaid ?? "—")}
-                                                    </span>
-                                                </div>
-                                            </div>
-                                            <div className="px-2.5 py-1.5 rounded-xl border border-amber-200/80 dark:border-amber-900/50 bg-amber-50/30 dark:bg-slate-900/60 flex items-center gap-1.5">
-                                                <CheckCircle2 className={cn("w-3 h-3 shrink-0", remainingPaid > 0 ? "text-emerald-600" : "text-rose-600")} />
-                                                <div className="min-w-0">
-                                                    <span className="text-[8px] uppercase font-bold text-muted-foreground block leading-none">BALANCE</span>
-                                                    <span className={cn("text-[11px] font-bold tabular-nums leading-tight", remainingPaid > 0 ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400")}>
-                                                        {isBalanceLoading ? "..." : (leaveBalance?.remainingPaid ?? "—")}
-                                                    </span>
-                                                </div>
-                                            </div>
-                                        </>
-                                    ) : (
-                                        <>
-                                            <div className="px-2.5 py-1.5 rounded-xl border border-slate-200/80 dark:border-slate-800/80 bg-slate-50/60 dark:bg-slate-900/60 flex items-center gap-1.5">
-                                                <Clock className="w-3 h-3 text-emerald-600 shrink-0" />
-                                                <div className="min-w-0">
-                                                    <span className="text-[8px] uppercase font-bold text-muted-foreground block leading-none">WORKED</span>
-                                                    <span className="text-[11px] font-bold tabular-nums leading-tight">{liveCreditedHours}h</span>
-                                                </div>
-                                            </div>
-                                            <div className="px-2.5 py-1.5 rounded-xl border border-slate-200/80 dark:border-slate-800/80 bg-slate-50/60 dark:bg-slate-900/60 flex items-center gap-1.5">
-                                                <CheckCheck className="w-3 h-3 text-purple-600 shrink-0" />
-                                                <div className="min-w-0">
-                                                    <span className="text-[8px] uppercase font-bold text-muted-foreground block leading-none">DONE</span>
-                                                    <span className="text-[11px] font-bold text-purple-700 dark:text-purple-400 leading-tight">{completedSessionsCount} Done</span>
-                                                </div>
-                                            </div>
-                                            <div className="px-2.5 py-1.5 rounded-xl border border-slate-200/80 dark:border-slate-800/80 bg-slate-50/60 dark:bg-slate-900/60 flex items-center gap-1.5">
-                                                <LogIn className={cn("w-3 h-3 shrink-0", openSessionsCount > 0 ? "text-sky-600" : "text-slate-400")} />
-                                                <div className="min-w-0">
-                                                    <span className="text-[8px] uppercase font-bold text-muted-foreground block leading-none">OPEN</span>
-                                                    <span className="text-[11px] font-bold leading-tight">{openSessionsCount > 0 ? `${openSessionsCount} Active` : "0 Open"}</span>
-                                                </div>
-                                            </div>
-                                        </>
-                                    )}
-                                </div>
-                            </div>
-                        )}
-
-                        {/* Row 2 (Card Strip Row): DAY, STATUS, Separate EXTRA SHIFT dropdown, and Leave Left */}
-                        <div className="mt-3 p-2.5 rounded-xl border border-slate-200/80 dark:border-slate-800/80 bg-slate-50/70 dark:bg-slate-900/60 flex flex-wrap items-center justify-between gap-2">
-                            <div className="flex items-center gap-2 flex-wrap">
-                                <div className="flex items-center gap-1">
+                            {/* Row 2 inside Outer Card: DAY, STATUS & Separate EXTRA SHIFT Dropdowns */}
+                            <div className="pt-2.5 border-t border-slate-200/70 dark:border-slate-800/70 flex flex-wrap items-center gap-2.5">
+                                <div className="flex items-center gap-1.5">
                                     <span className="text-[10px] font-bold uppercase text-muted-foreground">Day:</span>
                                     <Select
                                         value={selectedDay}
@@ -1095,7 +1095,7 @@ export function AttendanceSessionsDrawer({
                                             }
                                         }}
                                     >
-                                        <SelectTrigger className="h-7 w-[114px] text-[11px] font-bold rounded-lg bg-white dark:bg-slate-950 border-slate-200 dark:border-slate-700 px-2">
+                                        <SelectTrigger className="h-7 w-[116px] text-[11px] font-bold rounded-lg bg-white dark:bg-slate-950 border-slate-200 dark:border-slate-700 px-2">
                                             <SelectValue />
                                         </SelectTrigger>
                                         <SelectContent>
@@ -1108,7 +1108,7 @@ export function AttendanceSessionsDrawer({
                                     </Select>
                                 </div>
 
-                                <div className="flex items-center gap-1">
+                                <div className="flex items-center gap-1.5">
                                     <span className="text-[10px] font-bold uppercase text-muted-foreground">Status:</span>
                                     <Select
                                         value={selectedStatus}
@@ -1122,7 +1122,7 @@ export function AttendanceSessionsDrawer({
                                     >
                                         <SelectTrigger
                                             className={cn(
-                                                "h-7 w-[98px] text-[11px] font-bold rounded-lg px-2 capitalize",
+                                                "h-7 w-[100px] text-[11px] font-bold rounded-lg px-2 capitalize",
                                                 selectedStatus === "verified"
                                                     ? "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300"
                                                     : selectedStatus === "rejected" || selectedStatus === "absent"
@@ -1142,7 +1142,7 @@ export function AttendanceSessionsDrawer({
                                 </div>
 
                                 {WORKING_DAY_OPTIONS.includes(selectedDay) && (
-                                    <div className="flex items-center gap-1">
+                                    <div className="flex items-center gap-1.5">
                                         <span className="text-[10px] font-bold uppercase text-muted-foreground">Extra Shift:</span>
                                         <Select
                                             value={selectedExtraShift}
@@ -1150,7 +1150,7 @@ export function AttendanceSessionsDrawer({
                                         >
                                             <SelectTrigger
                                                 className={cn(
-                                                    "h-7 w-[116px] text-[11px] font-bold rounded-lg px-2",
+                                                    "h-7 w-[124px] text-[11px] font-bold rounded-lg px-2",
                                                     selectedExtraShift !== "none"
                                                         ? "bg-violet-50 text-violet-700 border-violet-300 dark:bg-violet-950/40 dark:text-violet-300"
                                                         : "bg-white dark:bg-slate-950 border-slate-200 dark:border-slate-700"
@@ -1167,16 +1167,6 @@ export function AttendanceSessionsDrawer({
                                     </div>
                                 )}
                             </div>
-
-                            <span className="text-[10px] font-semibold text-muted-foreground">
-                                {isBalanceLoading ? (
-                                    "Balance..."
-                                ) : leaveBalance ? (
-                                    <span className={remainingPaid > 0 ? "text-emerald-700 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400"}>
-                                        Leave Left: {leaveBalance.remainingPaid}/{leaveBalance.allottedTotal}
-                                    </span>
-                                ) : null}
-                            </span>
                         </div>
 
                         {hasRejected && selectedDay !== "On Leave" && (
@@ -1239,6 +1229,16 @@ export function AttendanceSessionsDrawer({
                                         </div>
                                     </div>
 
+                                    <div className="space-y-1">
+                                        <Label className="text-[11px] font-bold uppercase text-muted-foreground">Leave Reason / Remark</Label>
+                                        <Input
+                                            placeholder="Urgent leave reason (e.g. Medical emergency, family work)..."
+                                            value={urgentLeaveReason}
+                                            onChange={(e) => setUrgentLeaveReason(e.target.value)}
+                                            className="h-9 text-xs bg-white dark:bg-slate-950"
+                                        />
+                                    </div>
+
                                     {leaveBalance && (
                                         <div
                                             className={cn(
@@ -1257,25 +1257,6 @@ export function AttendanceSessionsDrawer({
                                                     : remainingPaid === 0.5 && requestedLeaveUnits === 1.0
                                                         ? "Partial Balance (0.5 left): Consumes 0.5 Paid Half-Day Leave + converts remaining 0.5 to Absent Without Pay (LOP)."
                                                         : `Leave Balance Exhausted (${remainingPaid} left): Beyond-balance day automatically converts to Absent (Without Pay / LOP).`}
-                                            </span>
-                                        </div>
-                                    )}
-
-                                    <div className="space-y-1">
-                                        <Label className="text-[11px] font-bold uppercase text-muted-foreground">Leave Reason / Remark</Label>
-                                        <Input
-                                            placeholder="Urgent leave reason (e.g. Medical emergency, family work)..."
-                                            value={urgentLeaveReason}
-                                            onChange={(e) => setUrgentLeaveReason(e.target.value)}
-                                            className="h-9 text-xs bg-white dark:bg-slate-950"
-                                        />
-                                    </div>
-
-                                    {hasExistingPresentData && (
-                                        <div className="p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-800 dark:text-rose-300 text-[11px] font-semibold flex items-start gap-2">
-                                            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600" />
-                                            <span>
-                                                Warning: This date has {existingPresentSessions.length || 1} recorded Present session(s) ({liveCreditedHours}h). Clicking <strong>Approve &amp; Apply Leave</strong> in the footer will prompt confirmation to exclude those punches.
                                             </span>
                                         </div>
                                     )}
@@ -1433,7 +1414,7 @@ export function AttendanceSessionsDrawer({
                                             <div
                                                 key={sess.id || idx}
                                                 className={cn(
-                                                    "rounded-2xl border transition-all duration-200 overflow-hidden shadow-xs p-3.5",
+                                                    "rounded-2xl border transition-all duration-200 overflow-hidden shadow-xs px-3 py-1.5",
                                                     isRejected
                                                         ? "bg-rose-500/[0.03] border-rose-300/80 dark:border-rose-900/60"
                                                         : isVerified
