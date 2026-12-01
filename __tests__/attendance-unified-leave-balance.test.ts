@@ -400,4 +400,72 @@ describe('Leave cycle windows, Option A LOP conversion, and out-of-area manual a
         expect(res.attendance.working_hours).toBe('9.00')
         expect(inserted.some((i) => i.vals?.working_hours === '9.00' && i.vals?.status === 'verified')).toBe(true)
     })
+
+    it('auto-promotes verified Present attendance on a Weekly Off / Holiday to Extra Day', async () => {
+        const { updated } = mockDbWriteBuilders()
+        // 2026-11-29 is Sunday (off_days: [0])
+        jest.mocked(SmartCache.getOfficeSettingsCached).mockResolvedValue({ off_days: [0] } as never)
+        jest.mocked(SmartCache.getOfficeClosuresCached).mockResolvedValue([] as never)
+        jest.mocked(SmartCache.getOfficeLocationsCached).mockResolvedValue([] as never)
+        jest.mocked(db.query.attendance.findFirst).mockResolvedValue({
+            id: 'att-sunday-duty',
+            profile_id: profileId,
+            date: '2026-11-29',
+            location_id: null,
+            is_extra_day: false,
+        } as never)
+        jest.mocked(db.query.attendanceSessions.findMany).mockResolvedValue([
+            { id: 'sess-sun-1', working_hours: '8.00', status: 'verified' },
+        ] as never)
+        jest.mocked(db.query.leaves.findMany).mockResolvedValue([] as never)
+
+        const verified = await AttendanceService.verifyAttendance({
+            id: 'att-sunday-duty',
+            status: 'verified',
+            verifiedBy: actorId,
+            verifierName: 'Admin User',
+        })
+
+        expect(verified.is_extra_day).toBe(true)
+        expect(updated.some((u) => u.vals?.is_extra_day === true && u.vals?.status === 'verified')).toBe(true)
+    })
+
+    it('applies independent Extra Shift add-on (Half/Full) alongside a Present day', async () => {
+        const { updated } = mockDbWriteBuilders()
+        jest.mocked(SmartCache.getOfficeSettingsCached).mockResolvedValue({ off_days: [0] } as never)
+        jest.mocked(db.query.attendance.findFirst).mockResolvedValue({
+            id: 'att-present-extra-shift',
+            profile_id: profileId,
+            date: '2026-11-30',
+            is_extra_day: false,
+        } as never)
+        jest.mocked(db.query.attendanceSessions.findMany)
+            .mockResolvedValueOnce([] as never)
+            .mockResolvedValueOnce([
+                {
+                    id: 'sess-ext-1',
+                    check_in: new Date('2026-11-30T10:00:00+05:30'),
+                    check_out: new Date('2026-11-30T23:00:00+05:30'),
+                    working_hours: '13.00',
+                    status: 'verified',
+                    session_number: 1,
+                },
+            ] as never)
+
+        await AttendanceService.addManualSession({
+            id: 'att-present-extra-shift',
+            profileId,
+            date: '2026-11-30',
+            checkIn: '10:00',
+            checkOut: '23:00',
+            dayType: 'Present',
+            isExtraShift: true,
+            extraShiftType: 'half',
+            verifyImmediately: true,
+            actorId,
+            actorName: 'Admin User',
+        })
+
+        expect(updated.some((u) => u.vals?.is_extra_shift === true && u.vals?.extra_shift_type === 'half')).toBe(true)
+    })
 })

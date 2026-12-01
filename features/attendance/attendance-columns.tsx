@@ -38,15 +38,8 @@ export function getRecordDayType(record: any): DayType {
         return 'Absent';
     }
 
-    // 2. Extra Shift check takes high priority
-    if (record.is_extra_shift || record.extra_shift_type) {
-        if (record.extra_shift_type === 'half' || (!record.extra_shift_type && record.is_half_day)) {
-            return 'Extra Shift (Half)';
-        }
-        return 'Extra Shift (Full)';
-    }
-
-    // 3. Strict Check: If record has check-in or check-out, it CANNOT be "On Leave"
+    // 2. Strict Check: If record has check-in or check-out, it CANNOT be "On Leave"
+    // Note: Extra Shift (Full / Half) is rendered as a separate add-on badge alongside the primary Day badge.
     if (hasCheckIn || hasCheckOut) {
         if (record.is_half_day) return 'Half Day';
         if (record.is_extra_day) return 'Extra Day';
@@ -327,6 +320,21 @@ export function createAttendanceColumns({
                         >
                             {dayType}
                         </Badge>
+
+                        {/* Independent Extra Shift Add-On Badge */}
+                        {(record.is_extra_shift || record.extra_shift_type) && (
+                            <Badge
+                                variant="outline"
+                                className={cn(
+                                    "font-extrabold text-[9px] tracking-tight px-1.5 h-4.5 rounded-md uppercase leading-none border shadow-none",
+                                    record.extra_shift_type === 'half'
+                                        ? dayTypeStyles['Extra Shift (Half)']
+                                        : dayTypeStyles['Extra Shift (Full)']
+                                )}
+                            >
+                                {record.extra_shift_type === 'half' ? '+ Extra Half' : '+ Extra Full'}
+                            </Badge>
+                        )}
                         
                         {/* Verification Status Badge */}
                         <div className={cn(
