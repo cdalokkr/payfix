@@ -927,15 +927,15 @@ export function AttendanceSessionsDrawer({
             >
                 <SheetContent
                     side="right"
-                    closeClassName="top-4 right-5"
-                    className="w-full sm:max-w-[600px] md:max-w-[660px] p-0 flex flex-col h-full bg-white dark:bg-slate-950 border-l border-slate-200/90 dark:border-slate-800/90 shadow-2xl z-50 overflow-hidden"
+                    closeClassName="top-3.5 right-4"
+                    className="w-full sm:max-w-[620px] md:max-w-[680px] p-0 flex flex-col h-full bg-white dark:bg-slate-950 border-l border-slate-200/90 dark:border-slate-800/90 shadow-2xl z-50 overflow-hidden"
                 >
                     {/* Header Area */}
-                    <div className="shrink-0 px-6 pt-5 pb-3.5 border-b border-slate-100 dark:border-slate-800/80 bg-white dark:bg-slate-950">
-                        <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800/60 pr-10">
-                            <div className="flex items-center gap-3">
-                                <div className="p-2.5 rounded-2xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 ring-1 ring-indigo-500/10">
-                                    <SlidersHorizontal className="w-5 h-5" />
+                    <div className="shrink-0 px-3.5 sm:px-4 pt-4 pb-3 border-b border-slate-100 dark:border-slate-800/80 bg-white dark:bg-slate-950">
+                        <div className="flex items-center justify-between pb-2.5 border-b border-slate-100 dark:border-slate-800/60 pr-9">
+                            <div className="flex items-center gap-2.5">
+                                <div className="p-2 rounded-2xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 ring-1 ring-indigo-500/10">
+                                    <SlidersHorizontal className="w-4 h-4" />
                                 </div>
                                 <div>
                                     <SheetTitle className="text-base font-semibold text-slate-900 dark:text-slate-100 leading-tight">
@@ -949,224 +949,222 @@ export function AttendanceSessionsDrawer({
                             </div>
                         </div>
 
-                        {/* Unified Outer Profile & Controls Card: Row 1 (Avatar + Larger KPI Cards) + Row 2 (Day / Status / Extra Shift) */}
-                        <div className="mt-3 rounded-2xl border border-slate-200/90 dark:border-slate-800/90 bg-slate-50/40 dark:bg-slate-900/40 p-3 space-y-2.5">
+                        {/* Row 1: Separate Outer Card for Employee Avatar/Details ONLY + KPI Cards on Right */}
+                        <div className="mt-2.5 flex flex-col sm:flex-row sm:items-stretch justify-between gap-2.5">
                             {employee && (
-                                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                                    <div className="flex items-center gap-3 min-w-0">
-                                        <UserAvatarProfile
-                                            user={employee}
-                                            className="h-10 w-10 border border-background shadow-xs shrink-0 rounded-full"
-                                        />
-                                        <div className="flex flex-col min-w-0">
-                                            <span className="font-semibold text-sm text-foreground leading-tight truncate">
-                                                {employee.full_name}
+                                <div className="flex-1 min-w-0 rounded-xl border border-slate-200/90 dark:border-slate-800/90 bg-slate-50/50 dark:bg-slate-900/50 px-3 py-2 flex items-center gap-2.5 shadow-2xs">
+                                    <UserAvatarProfile
+                                        user={employee}
+                                        className="h-10 w-10 border border-background shadow-xs shrink-0 rounded-full"
+                                    />
+                                    <div className="flex flex-col min-w-0">
+                                        <span className="font-semibold text-sm text-foreground leading-tight truncate">
+                                            {employee.full_name}
+                                        </span>
+                                        <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
+                                            {employee.designation?.name && (
+                                                <Badge
+                                                    variant="secondary"
+                                                    className="text-[9px] h-4 px-1.5 font-bold uppercase tracking-wider bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300 border-none"
+                                                >
+                                                    {employee.designation.name}
+                                                </Badge>
+                                            )}
+                                            <span className="text-[11px] text-muted-foreground font-medium capitalize">
+                                                {employee.role || "Employee"}
                                             </span>
-                                            <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
-                                                {employee.designation?.name && (
-                                                    <Badge
-                                                        variant="secondary"
-                                                        className="text-[9px] h-4 px-1.5 font-bold uppercase tracking-wider bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300 border-none"
-                                                    >
-                                                        {employee.designation.name}
-                                                    </Badge>
-                                                )}
-                                                <span className="text-[11px] text-muted-foreground font-medium capitalize">
-                                                    {employee.role || "Employee"}
+                                            {isCurrentlyCheckedIn && (
+                                                <span className="inline-flex items-center gap-1 px-1.5 py-0 rounded-full text-[9px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                                                    In Office
                                                 </span>
-                                                {isCurrentlyCheckedIn && (
-                                                    <span className="inline-flex items-center gap-1 px-1.5 py-0 rounded-full text-[9px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                                                        <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                                                        In Office
-                                                    </span>
-                                                )}
-                                            </div>
-                                            <span className="text-[11px] text-muted-foreground font-medium select-all truncate">
-                                                {employee.email}
-                                            </span>
+                                            )}
                                         </div>
-                                    </div>
-
-                                    {/* Wider KPI Cards with Larger Headings */}
-                                    <div className="grid grid-cols-3 gap-2 shrink-0">
-                                        {selectedDay === "On Leave" ? (
-                                            <>
-                                                <div className="min-w-[86px] sm:min-w-[94px] px-3 py-2 rounded-xl border border-amber-200/80 dark:border-amber-900/50 bg-white dark:bg-slate-950 flex items-center gap-2 shadow-2xs">
-                                                    <Plane className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
-                                                    <div className="min-w-0">
-                                                        <span className="text-[10px] uppercase font-bold tracking-wide text-muted-foreground block leading-none">ALLOTTED</span>
-                                                        <span className="text-xs font-extrabold tabular-nums leading-tight mt-0.5 block">
-                                                            {isBalanceLoading ? "..." : (leaveBalance?.allottedTotal ?? "—")}
-                                                        </span>
-                                                    </div>
-                                                </div>
-                                                <div className="min-w-[86px] sm:min-w-[94px] px-3 py-2 rounded-xl border border-amber-200/80 dark:border-amber-900/50 bg-white dark:bg-slate-950 flex items-center gap-2 shadow-2xs">
-                                                    <Clock className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                                                    <div className="min-w-0">
-                                                        <span className="text-[10px] uppercase font-bold tracking-wide text-muted-foreground block leading-none">USED</span>
-                                                        <span className="text-xs font-extrabold tabular-nums text-amber-600 dark:text-amber-400 leading-tight mt-0.5 block">
-                                                            {isBalanceLoading ? "..." : (leaveBalance?.usedPaid ?? "—")}
-                                                        </span>
-                                                    </div>
-                                                </div>
-                                                <div className="min-w-[86px] sm:min-w-[94px] px-3 py-2 rounded-xl border border-amber-200/80 dark:border-amber-900/50 bg-white dark:bg-slate-950 flex items-center gap-2 shadow-2xs">
-                                                    <CheckCircle2 className={cn("w-3.5 h-3.5 shrink-0", remainingPaid > 0 ? "text-emerald-600" : "text-rose-600")} />
-                                                    <div className="min-w-0">
-                                                        <span className="text-[10px] uppercase font-bold tracking-wide text-muted-foreground block leading-none">BALANCE</span>
-                                                        <span className={cn("text-xs font-extrabold tabular-nums leading-tight mt-0.5 block", remainingPaid > 0 ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400")}>
-                                                            {isBalanceLoading ? "..." : (leaveBalance?.remainingPaid ?? "—")}
-                                                        </span>
-                                                    </div>
-                                                </div>
-                                            </>
-                                        ) : (
-                                            <>
-                                                <div className="min-w-[88px] sm:min-w-[96px] px-3 py-2 rounded-xl border border-slate-200/90 dark:border-slate-800/80 bg-white dark:bg-slate-950 flex items-center gap-2 shadow-2xs">
-                                                    <Clock className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                                                    <div className="min-w-0">
-                                                        <span className="text-[10px] uppercase font-bold tracking-wide text-muted-foreground block leading-none">WORKED</span>
-                                                        <span className="text-xs font-extrabold tabular-nums leading-tight mt-0.5 block">{liveCreditedHours}h</span>
-                                                    </div>
-                                                </div>
-                                                <div className="min-w-[88px] sm:min-w-[96px] px-3 py-2 rounded-xl border border-slate-200/90 dark:border-slate-800/80 bg-white dark:bg-slate-950 flex items-center gap-2 shadow-2xs">
-                                                    <CheckCheck className="w-3.5 h-3.5 text-purple-600 shrink-0" />
-                                                    <div className="min-w-0">
-                                                        <span className="text-[10px] uppercase font-bold tracking-wide text-muted-foreground block leading-none">DONE</span>
-                                                        <span className="text-xs font-extrabold text-purple-700 dark:text-purple-400 leading-tight mt-0.5 block">{completedSessionsCount} Done</span>
-                                                    </div>
-                                                </div>
-                                                <div className="min-w-[88px] sm:min-w-[96px] px-3 py-2 rounded-xl border border-slate-200/90 dark:border-slate-800/80 bg-white dark:bg-slate-950 flex items-center gap-2 shadow-2xs">
-                                                    <LogIn className={cn("w-3.5 h-3.5 shrink-0", openSessionsCount > 0 ? "text-sky-600" : "text-slate-400")} />
-                                                    <div className="min-w-0">
-                                                        <span className="text-[10px] uppercase font-bold tracking-wide text-muted-foreground block leading-none">OPEN</span>
-                                                        <span className="text-xs font-extrabold leading-tight mt-0.5 block">{openSessionsCount > 0 ? `${openSessionsCount} Active` : "0 Open"}</span>
-                                                    </div>
-                                                </div>
-                                            </>
-                                        )}
+                                        <span className="text-[11px] text-muted-foreground font-medium select-all truncate">
+                                            {employee.email}
+                                        </span>
                                     </div>
                                 </div>
                             )}
 
-                            {/* Row 2 inside Outer Card: DAY, STATUS & Separate EXTRA SHIFT Dropdowns */}
-                            <div className="pt-2.5 border-t border-slate-200/70 dark:border-slate-800/70 flex flex-wrap items-center gap-2.5">
-                                <div className="flex items-center gap-1.5">
-                                    <span className="text-[10px] font-bold uppercase text-muted-foreground">Day:</span>
-                                    <Select
-                                        value={selectedDay}
-                                        onValueChange={(val: DaySelection) => {
-                                            setSelectedDay(val)
-                                            const nextStatus: StatusSelection =
-                                                val === "Absent"
-                                                    ? "absent"
-                                                    : val === "On Leave" || selectedStatus === "absent"
-                                                        ? "verified"
-                                                        : selectedStatus
-                                            setSelectedStatus(nextStatus)
+                            {/* KPI Cards on Right of Employee Card */}
+                            <div className="grid grid-cols-3 gap-1.5 shrink-0">
+                                {selectedDay === "On Leave" ? (
+                                    <>
+                                        <div className="min-w-[82px] sm:min-w-[90px] px-2.5 py-2 rounded-xl border border-amber-200/80 dark:border-amber-900/50 bg-white dark:bg-slate-950 flex items-center gap-1.5 shadow-2xs">
+                                            <Plane className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                                            <div className="min-w-0">
+                                                <span className="text-[10px] uppercase font-bold tracking-wide text-muted-foreground block leading-none">ALLOTTED</span>
+                                                <span className="text-xs font-extrabold tabular-nums leading-tight mt-0.5 block">
+                                                    {isBalanceLoading ? "..." : (leaveBalance?.allottedTotal ?? "—")}
+                                                </span>
+                                            </div>
+                                        </div>
+                                        <div className="min-w-[82px] sm:min-w-[90px] px-2.5 py-2 rounded-xl border border-amber-200/80 dark:border-amber-900/50 bg-white dark:bg-slate-950 flex items-center gap-1.5 shadow-2xs">
+                                            <Clock className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                                            <div className="min-w-0">
+                                                <span className="text-[10px] uppercase font-bold tracking-wide text-muted-foreground block leading-none">USED</span>
+                                                <span className="text-xs font-extrabold tabular-nums text-amber-600 dark:text-amber-400 leading-tight mt-0.5 block">
+                                                    {isBalanceLoading ? "..." : (leaveBalance?.usedPaid ?? "—")}
+                                                </span>
+                                            </div>
+                                        </div>
+                                        <div className="min-w-[82px] sm:min-w-[90px] px-2.5 py-2 rounded-xl border border-amber-200/80 dark:border-amber-900/50 bg-white dark:bg-slate-950 flex items-center gap-1.5 shadow-2xs">
+                                            <CheckCircle2 className={cn("w-3.5 h-3.5 shrink-0", remainingPaid > 0 ? "text-emerald-600" : "text-rose-600")} />
+                                            <div className="min-w-0">
+                                                <span className="text-[10px] uppercase font-bold tracking-wide text-muted-foreground block leading-none">BALANCE</span>
+                                                <span className={cn("text-xs font-extrabold tabular-nums leading-tight mt-0.5 block", remainingPaid > 0 ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400")}>
+                                                    {isBalanceLoading ? "..." : (leaveBalance?.remainingPaid ?? "—")}
+                                                </span>
+                                            </div>
+                                        </div>
+                                    </>
+                                ) : (
+                                    <>
+                                        <div className="min-w-[84px] sm:min-w-[92px] px-2.5 py-2 rounded-xl border border-slate-200/90 dark:border-slate-800/80 bg-white dark:bg-slate-950 flex items-center gap-1.5 shadow-2xs">
+                                            <Clock className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                                            <div className="min-w-0">
+                                                <span className="text-[10px] uppercase font-bold tracking-wide text-muted-foreground block leading-none">WORKED</span>
+                                                <span className="text-xs font-extrabold tabular-nums leading-tight mt-0.5 block">{liveCreditedHours}h</span>
+                                            </div>
+                                        </div>
+                                        <div className="min-w-[84px] sm:min-w-[92px] px-2.5 py-2 rounded-xl border border-slate-200/90 dark:border-slate-800/80 bg-white dark:bg-slate-950 flex items-center gap-1.5 shadow-2xs">
+                                            <CheckCheck className="w-3.5 h-3.5 text-purple-600 shrink-0" />
+                                            <div className="min-w-0">
+                                                <span className="text-[10px] uppercase font-bold tracking-wide text-muted-foreground block leading-none">DONE</span>
+                                                <span className="text-xs font-extrabold text-purple-700 dark:text-purple-400 leading-tight mt-0.5 block">{completedSessionsCount} Done</span>
+                                            </div>
+                                        </div>
+                                        <div className="min-w-[84px] sm:min-w-[92px] px-2.5 py-2 rounded-xl border border-slate-200/90 dark:border-slate-800/80 bg-white dark:bg-slate-950 flex items-center gap-1.5 shadow-2xs">
+                                            <LogIn className={cn("w-3.5 h-3.5 shrink-0", openSessionsCount > 0 ? "text-sky-600" : "text-slate-400")} />
+                                            <div className="min-w-0">
+                                                <span className="text-[10px] uppercase font-bold tracking-wide text-muted-foreground block leading-none">OPEN</span>
+                                                <span className="text-xs font-extrabold leading-tight mt-0.5 block">{openSessionsCount > 0 ? `${openSessionsCount} Active` : "0 Open"}</span>
+                                            </div>
+                                        </div>
+                                    </>
+                                )}
+                            </div>
+                        </div>
 
-                                            if (!WORKING_DAY_OPTIONS.includes(val)) {
-                                                setSelectedExtraShift("none")
-                                            }
+                        {/* Row 2: Separate Outer Card ONLY for DAY, STATUS & EXTRA SHIFT Dropdowns */}
+                        <div className="mt-2 rounded-xl border border-slate-200/90 dark:border-slate-800/90 bg-slate-50/50 dark:bg-slate-900/50 px-3 py-2 flex flex-wrap items-center gap-2.5 shadow-2xs">
+                            <div className="flex items-center gap-1.5">
+                                <span className="text-[10px] font-bold uppercase text-muted-foreground">Day:</span>
+                                <Select
+                                    value={selectedDay}
+                                    onValueChange={(val: DaySelection) => {
+                                        setSelectedDay(val)
+                                        const nextStatus: StatusSelection =
+                                            val === "Absent"
+                                                ? "absent"
+                                                : val === "On Leave" || selectedStatus === "absent"
+                                                    ? "verified"
+                                                    : selectedStatus
+                                        setSelectedStatus(nextStatus)
 
-                                            // Clear stale absent auto-remark when converting to a working/leave day
-                                            if (
-                                                val !== "Absent" &&
-                                                (dayRemarks.trim() === "System Generated (Absent)" ||
-                                                    dayRemarks.startsWith("[System] Marked Absent"))
-                                            ) {
-                                                setDayRemarks("")
-                                            }
+                                        if (!WORKING_DAY_OPTIONS.includes(val)) {
+                                            setSelectedExtraShift("none")
+                                        }
 
-                                            // Auto-populate 1 editable default session per office schedule when marking Present with no active sessions
-                                            if (WORKING_DAY_OPTIONS.includes(val)) {
-                                                const activeSessions = draftSessions.filter((s) => s.status !== "rejected")
-                                                if (activeSessions.length === 0 && record) {
-                                                    const defaultSess = buildDefaultOfficeScheduleSession({
-                                                        record,
-                                                        officeSettings: activeOfficeSettings,
-                                                        sessionNumber: draftSessions.length + 1,
-                                                        status: nextStatus === "verified" ? "verified" : "pending",
-                                                    })
-                                                    setDraftSessions((prev) => [...prev, defaultSess])
-                                                }
-                                            } else {
-                                                // Drop unsaved default schedule draft if user switches away to Absent / On Leave / Weekly Off / Holiday
-                                                setDraftSessions((prev) => prev.filter((s) => !s._isDefaultScheduleDraft))
+                                        // Clear stale absent auto-remark when converting to a working/leave day
+                                        if (
+                                            val !== "Absent" &&
+                                            (dayRemarks.trim() === "System Generated (Absent)" ||
+                                                dayRemarks.startsWith("[System] Marked Absent"))
+                                        ) {
+                                            setDayRemarks("")
+                                        }
+
+                                        // Auto-populate 1 editable default session per office schedule when marking Present with no active sessions
+                                        if (WORKING_DAY_OPTIONS.includes(val)) {
+                                            const activeSessions = draftSessions.filter((s) => s.status !== "rejected")
+                                            if (activeSessions.length === 0 && record) {
+                                                const defaultSess = buildDefaultOfficeScheduleSession({
+                                                    record,
+                                                    officeSettings: activeOfficeSettings,
+                                                    sessionNumber: draftSessions.length + 1,
+                                                    status: nextStatus === "verified" ? "verified" : "pending",
+                                                })
+                                                setDraftSessions((prev) => [...prev, defaultSess])
                                             }
-                                        }}
+                                        } else {
+                                            // Drop unsaved default schedule draft if user switches away to Absent / On Leave / Weekly Off / Holiday
+                                            setDraftSessions((prev) => prev.filter((s) => !s._isDefaultScheduleDraft))
+                                        }
+                                    }}
+                                >
+                                    <SelectTrigger className="h-7 w-[116px] text-[11px] font-bold rounded-lg bg-white dark:bg-slate-950 border-slate-200 dark:border-slate-700 px-2">
+                                        <SelectValue />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        {DAY_OPTIONS.map((opt) => (
+                                            <SelectItem key={opt} value={opt} className="text-xs font-medium">
+                                                {opt}
+                                            </SelectItem>
+                                        ))}
+                                    </SelectContent>
+                                </Select>
+                            </div>
+
+                            <div className="flex items-center gap-1.5">
+                                <span className="text-[10px] font-bold uppercase text-muted-foreground">Status:</span>
+                                <Select
+                                    value={selectedStatus}
+                                    onValueChange={(val: StatusSelection) => {
+                                        setSelectedStatus(val)
+                                        if (val === "absent") {
+                                            setSelectedDay("Absent")
+                                            setSelectedExtraShift("none")
+                                        }
+                                    }}
+                                >
+                                    <SelectTrigger
+                                        className={cn(
+                                            "h-7 w-[100px] text-[11px] font-bold rounded-lg px-2 capitalize",
+                                            selectedStatus === "verified"
+                                                ? "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300"
+                                                : selectedStatus === "rejected" || selectedStatus === "absent"
+                                                    ? "bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/40 dark:text-rose-300"
+                                                    : "bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300"
+                                        )}
                                     >
-                                        <SelectTrigger className="h-7 w-[116px] text-[11px] font-bold rounded-lg bg-white dark:bg-slate-950 border-slate-200 dark:border-slate-700 px-2">
-                                            <SelectValue />
-                                        </SelectTrigger>
-                                        <SelectContent>
-                                            {DAY_OPTIONS.map((opt) => (
-                                                <SelectItem key={opt} value={opt} className="text-xs font-medium">
-                                                    {opt}
-                                                </SelectItem>
-                                            ))}
-                                        </SelectContent>
-                                    </Select>
-                                </div>
+                                        <SelectValue />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem value="verified" className="text-xs font-semibold text-emerald-700">Verified</SelectItem>
+                                        <SelectItem value="pending" className="text-xs font-semibold text-amber-700">Pending</SelectItem>
+                                        <SelectItem value="rejected" className="text-xs font-semibold text-rose-700">Rejected</SelectItem>
+                                        <SelectItem value="absent" className="text-xs font-semibold text-rose-700">Absent</SelectItem>
+                                    </SelectContent>
+                                </Select>
+                            </div>
 
+                            {WORKING_DAY_OPTIONS.includes(selectedDay) && (
                                 <div className="flex items-center gap-1.5">
-                                    <span className="text-[10px] font-bold uppercase text-muted-foreground">Status:</span>
+                                    <span className="text-[10px] font-bold uppercase text-muted-foreground">Extra Shift:</span>
                                     <Select
-                                        value={selectedStatus}
-                                        onValueChange={(val: StatusSelection) => {
-                                            setSelectedStatus(val)
-                                            if (val === "absent") {
-                                                setSelectedDay("Absent")
-                                                setSelectedExtraShift("none")
-                                            }
-                                        }}
+                                        value={selectedExtraShift}
+                                        onValueChange={(val: ExtraShiftSelection) => setSelectedExtraShift(val)}
                                     >
                                         <SelectTrigger
                                             className={cn(
-                                                "h-7 w-[100px] text-[11px] font-bold rounded-lg px-2 capitalize",
-                                                selectedStatus === "verified"
-                                                    ? "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300"
-                                                    : selectedStatus === "rejected" || selectedStatus === "absent"
-                                                        ? "bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/40 dark:text-rose-300"
-                                                        : "bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300"
+                                                "h-7 w-[124px] text-[11px] font-bold rounded-lg px-2",
+                                                selectedExtraShift !== "none"
+                                                    ? "bg-violet-50 text-violet-700 border-violet-300 dark:bg-violet-950/40 dark:text-violet-300"
+                                                    : "bg-white dark:bg-slate-950 border-slate-200 dark:border-slate-700"
                                             )}
                                         >
                                             <SelectValue />
                                         </SelectTrigger>
                                         <SelectContent>
-                                            <SelectItem value="verified" className="text-xs font-semibold text-emerald-700">Verified</SelectItem>
-                                            <SelectItem value="pending" className="text-xs font-semibold text-amber-700">Pending</SelectItem>
-                                            <SelectItem value="rejected" className="text-xs font-semibold text-rose-700">Rejected</SelectItem>
-                                            <SelectItem value="absent" className="text-xs font-semibold text-rose-700">Absent</SelectItem>
+                                            <SelectItem value="none" className="text-xs font-medium">None (Regular)</SelectItem>
+                                            <SelectItem value="full" className="text-xs font-semibold text-violet-700">Full (+1.0x)</SelectItem>
+                                            <SelectItem value="half" className="text-xs font-semibold text-purple-700">Half (+0.5x)</SelectItem>
                                         </SelectContent>
                                     </Select>
                                 </div>
-
-                                {WORKING_DAY_OPTIONS.includes(selectedDay) && (
-                                    <div className="flex items-center gap-1.5">
-                                        <span className="text-[10px] font-bold uppercase text-muted-foreground">Extra Shift:</span>
-                                        <Select
-                                            value={selectedExtraShift}
-                                            onValueChange={(val: ExtraShiftSelection) => setSelectedExtraShift(val)}
-                                        >
-                                            <SelectTrigger
-                                                className={cn(
-                                                    "h-7 w-[124px] text-[11px] font-bold rounded-lg px-2",
-                                                    selectedExtraShift !== "none"
-                                                        ? "bg-violet-50 text-violet-700 border-violet-300 dark:bg-violet-950/40 dark:text-violet-300"
-                                                        : "bg-white dark:bg-slate-950 border-slate-200 dark:border-slate-700"
-                                                )}
-                                            >
-                                                <SelectValue />
-                                            </SelectTrigger>
-                                            <SelectContent>
-                                                <SelectItem value="none" className="text-xs font-medium">None (Regular)</SelectItem>
-                                                <SelectItem value="full" className="text-xs font-semibold text-violet-700">Full (+1.0x)</SelectItem>
-                                                <SelectItem value="half" className="text-xs font-semibold text-purple-700">Half (+0.5x)</SelectItem>
-                                            </SelectContent>
-                                        </Select>
-                                    </div>
-                                )}
-                            </div>
+                            )}
                         </div>
 
                         {hasRejected && selectedDay !== "On Leave" && (
@@ -1178,7 +1176,7 @@ export function AttendanceSessionsDrawer({
                     </div>
 
                     {/* Dynamic Body: ONLY Leave Details when Day === 'On Leave'; otherwise Sessions & Add Manual Session */}
-                    <div className="flex-1 min-h-0 overflow-y-auto px-6 py-4 space-y-4 custom-scrollbar">
+                    <div className="flex-1 min-h-0 overflow-y-auto px-3.5 sm:px-4 py-3 space-y-3 custom-scrollbar">
                         {selectedDay === "On Leave" ? (
                             /* POINT 3: Leave Details View ONLY when Day = On Leave */
                             <div className="space-y-4">
@@ -1313,7 +1311,7 @@ export function AttendanceSessionsDrawer({
                                             </button>
                                         </div>
 
-                                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                                             <div className="space-y-1">
                                                 <Label className="text-[11px] font-bold uppercase text-muted-foreground">Check In</Label>
                                                 <Input
@@ -1332,31 +1330,31 @@ export function AttendanceSessionsDrawer({
                                                     className="h-8 text-xs font-semibold bg-white dark:bg-slate-950"
                                                 />
                                             </div>
+                                            <div className="space-y-1">
+                                                <Label className="text-[11px] font-bold uppercase text-muted-foreground">Reason Preset</Label>
+                                                <Select
+                                                    value={addSessionForm.locationLabel}
+                                                    onValueChange={(preset) =>
+                                                        setAddSessionForm((p) => ({ ...p, locationLabel: preset, remarks: preset }))
+                                                    }
+                                                >
+                                                    <SelectTrigger className="h-8 text-xs bg-white dark:bg-slate-950">
+                                                        <SelectValue />
+                                                    </SelectTrigger>
+                                                    <SelectContent>
+                                                        {OUT_OF_AREA_PRESETS.map((preset) => (
+                                                            <SelectItem key={preset} value={preset} className="text-xs">
+                                                                {preset}
+                                                            </SelectItem>
+                                                        ))}
+                                                    </SelectContent>
+                                                </Select>
+                                            </div>
                                         </div>
 
-                                        <div className="space-y-1.5">
-                                            <Label className="text-[11px] font-bold uppercase text-muted-foreground">Reason Presets (System Remark Auto-Generated)</Label>
-                                            <div className="flex flex-wrap gap-1">
-                                                {OUT_OF_AREA_PRESETS.map((preset) => (
-                                                    <button
-                                                        key={preset}
-                                                        type="button"
-                                                        onClick={() =>
-                                                            setAddSessionForm((p) => ({ ...p, locationLabel: preset, remarks: preset }))
-                                                        }
-                                                        className={cn(
-                                                            "text-[10px] px-2 py-0.5 rounded-md border cursor-pointer transition-all",
-                                                            addSessionForm.locationLabel === preset
-                                                                ? "bg-indigo-600 text-white border-indigo-600 font-bold"
-                                                                : "bg-white dark:bg-slate-900 text-muted-foreground border-slate-200 dark:border-slate-700"
-                                                        )}
-                                                    >
-                                                        {preset}
-                                                    </button>
-                                                ))}
-                                            </div>
+                                        <div className="space-y-1">
                                             <Input
-                                                placeholder="Optional extra note (e.g. Client site visit at Noida)..."
+                                                placeholder="Optional extra note / reason (e.g. Client site visit at Noida)..."
                                                 value={addSessionForm.remarks}
                                                 onChange={(e) => setAddSessionForm((p) => ({ ...p, remarks: e.target.value }))}
                                                 className="h-8 text-xs bg-white dark:bg-slate-950"
@@ -1608,7 +1606,7 @@ export function AttendanceSessionsDrawer({
                     </div>
 
                     {/* Footer Bar (Point 2): Close + Save Draft + Approve & Verify Day */}
-                    <div className="shrink-0 px-6 py-3.5 border-t border-slate-200/80 dark:border-slate-800/80 bg-white dark:bg-slate-950 flex items-center justify-between gap-3">
+                    <div className="shrink-0 px-3.5 sm:px-4 py-3 border-t border-slate-200/80 dark:border-slate-800/80 bg-white dark:bg-slate-950 flex items-center justify-between gap-3">
                         <div className="flex items-center gap-2 text-xs font-medium text-slate-600 dark:text-slate-400">
                             <span
                                 className={cn(
