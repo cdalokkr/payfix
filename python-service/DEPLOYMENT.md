@@ -194,3 +194,9 @@ token from GitHub.
 
 Keep this trigger on the hardening branch until enrollment, approval, PWA, kiosk,
 and rejection tests pass. Then change the branch filter to `^develop$`.
+
+## 8. Always Free Tier Guardrails
+
+- **Artifact Registry (`0.5 GB` / month free):** `Dockerfile` installs `requirements.cloudrun.txt` (excluding `gradio`) to keep images compact. Keep an Artifact Registry cleanup policy enabled (`keepCount: 3` manifests for the latest build) so old SHA builds do not accumulate beyond `0.5 GB`.
+- **Cloud Run Compute (`180,000` vCPU-s and `360,000` GiB-s / month free):** With `--cpu=1` and `--memory=2Gi` plus `--min-instances=0` (request-based CPU allocation), both CPU and memory quotas allow up to `180,000` active seconds (`50 hours`) of inference per month for free.
+- **Billing Alert:** Configure a small budget alert (e.g., `₹50`) in Google Cloud Console → Billing → Budgets & alerts.
