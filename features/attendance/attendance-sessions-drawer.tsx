@@ -156,8 +156,54 @@ export function buildDefaultOfficeScheduleSession({
     }
 }
 
-type DaySelection = (typeof DAY_OPTIONS)[number]
-type StatusSelection = "verified" | "pending" | "rejected" | "absent"
+export type DaySelection = (typeof DAY_OPTIONS)[number]
+export type StatusSelection = "verified" | "pending" | "rejected" | "absent"
+
+/**
+ * Resolve the target day status when the admin clicks the primary drawer action.
+ * Pending records auto-verify on "Approve & Verify Day" unless the admin explicitly
+ * chose "Pending" from the Status dropdown.
+ */
+export function resolveEffectiveDayStatus({
+    selectedDay,
+    selectedStatus,
+    explicitPendingSelected,
+}: {
+    selectedDay: DaySelection
+    selectedStatus: StatusSelection
+    explicitPendingSelected: boolean
+}): StatusSelection {
+    if (selectedDay === "Absent" || selectedStatus === "absent") return "absent"
+    if (selectedDay === "On Leave") return "verified"
+    if (selectedStatus === "rejected") return "rejected"
+    if (selectedStatus === "pending" && explicitPendingSelected) return "pending"
+    return "verified"
+}
+
+/**
+ * Keep the header Status dropdown aligned when individual session verification toggles.
+ */
+export function resolveStatusFromSessions({
+    sessions,
+    currentDay,
+    currentStatus,
+}: {
+    sessions: Array<{ status?: string | null }>
+    currentDay: DaySelection
+    currentStatus: StatusSelection
+}): StatusSelection {
+    if (currentDay === "Absent" || currentDay === "On Leave" || currentStatus === "rejected" || currentStatus === "absent") {
+        return currentStatus
+    }
+    const nonRejected = sessions.filter((s) => s.status !== "rejected")
+    if (nonRejected.length > 0 && nonRejected.every((s) => s.status === "verified")) {
+        return "verified"
+    }
+    if (currentStatus === "verified") {
+        return "pending"
+    }
+    return currentStatus
+}
 
 const OUT_OF_AREA_PRESETS = [
     "Out-of-Area Field Work",
@@ -214,6 +260,7 @@ export function AttendanceSessionsDrawer({
     // Header Day, Status & separate Extra Shift add-on selections
     const [selectedDay, setSelectedDay] = useState<DaySelection>("Present")
     const [selectedStatus, setSelectedStatus] = useState<StatusSelection>("pending")
+    const [explicitPendingSelected, setExplicitPendingSelected] = useState(false)
     const [selectedExtraShift, setSelectedExtraShift] = useState<ExtraShiftSelection>("none")
     const [dayRemarks, setDayRemarks] = useState("")
 
@@ -327,6 +374,7 @@ export function AttendanceSessionsDrawer({
 
             setSelectedDay(resolveInitialDaySelection(currentRecord))
             setSelectedStatus(resolveInitialStatusSelection(currentRecord))
+            setExplicitPendingSelected(false)
             setSelectedExtraShift(resolveInitialExtraShift(currentRecord))
             setDayRemarks(currentRecord.remarks || "")
 
@@ -498,16 +546,28 @@ export function AttendanceSessionsDrawer({
         toast.info("Session draft updated. Click footer button to save.")
     }
 
+    const syncHeaderStatusWithSessions = (updatedSessions: any[]) => {
+        const synced = resolveStatusFromSessions({
+            sessions: updatedSessions,
+            currentDay: selectedDay,
+            currentStatus: selectedStatus,
+        })
+        if (synced !== selectedStatus) {
+            setSelectedStatus(synced)
+            setExplicitPendingSelected(false)
+        }
+    }
+
     const handleToggleVerify = (sessionId: string) => {
         const targetSession = draftSessions.find((s) => s.id === sessionId)
         if (!targetSession) return
 
         if (targetSession.status === "verified") {
-            setDraftSessions((prev) =>
-                prev.map((s) =>
-                    s.id !== sessionId ? s : { ...s, status: s.check_out ? "completed" : "active", _isModified: true }
-                )
+            const nextSessions = draftSessions.map((s) =>
+                s.id !== sessionId ? s : { ...s, status: s.check_out ? "completed" : "active", _isModified: true }
             )
+            setDraftSessions(nextSessions)
+            syncHeaderStatusWithSessions(nextSessions)
             return
         }
 
@@ -525,28 +585,30 @@ export function AttendanceSessionsDrawer({
                         ? `${targetSession.remarks} | Auto punch-out at ${timeFormatted} (Admin Verified)`
                         : `Auto punch-out at ${timeFormatted} (Admin Verified)`
 
-                    setDraftSessions((prev) =>
-                        prev.map((s) =>
-                            s.id !== sessionId
-                                ? s
-                                : {
-                                      ...s,
-                                      check_out: now.toISOString(),
-                                      working_hours: workingHours,
-                                      remarks: remarkText,
-                                      status: "verified",
-                                      _isModified: true,
-                                  }
-                        )
+                    const nextSessions = draftSessions.map((s) =>
+                        s.id !== sessionId
+                            ? s
+                            : {
+                                  ...s,
+                                  check_out: now.toISOString(),
+                                  working_hours: workingHours,
+                                  remarks: remarkText,
+                                  status: "verified",
+                                  _isModified: true,
+                              }
                     )
+                    setDraftSessions(nextSessions)
+                    syncHeaderStatusWithSessions(nextSessions)
                 },
             })
             return
         }
 
-        setDraftSessions((prev) =>
-            prev.map((s) => (s.id !== sessionId ? s : { ...s, status: "verified", _isModified: true }))
+        const nextSessions = draftSessions.map((s) =>
+            s.id !== sessionId ? s : { ...s, status: "verified", _isModified: true }
         )
+        setDraftSessions(nextSessions)
+        syncHeaderStatusWithSessions(nextSessions)
     }
 
     const handleToggleReject = (sessionId: string) => {
@@ -681,6 +743,7 @@ export function AttendanceSessionsDrawer({
             }
             setSelectedDay(res?.attendance?.is_extra_day ? "Extra Day" : effectiveDayType)
             setSelectedStatus(addSessionForm.verifyImmediately ? "verified" : "pending")
+            setExplicitPendingSelected(false)
 
             utils.attendance.getAttendance.invalidate()
             onSessionUpdated?.()
@@ -772,11 +835,17 @@ export function AttendanceSessionsDrawer({
             }
 
             // 4. Present / Half Day / Extra Day / Weekly Off / Holiday flow (plus independent Extra Shift add-on)
+            const effectiveStatus = resolveEffectiveDayStatus({
+                selectedDay,
+                selectedStatus,
+                explicitPendingSelected,
+            })
+
             const commitPresentSessionsAndVerify = async (sessionsToCommit: any[]) => {
                 const resolvedId = await persistSessionsAndDefaultDrafts({
                     sessionsToPersist: sessionsToCommit,
                     initialTargetId: targetId,
-                    verifyNewDrafts: selectedStatus === "verified",
+                    verifyNewDrafts: effectiveStatus === "verified",
                     noteForNewDrafts: finalNote,
                 })
 
@@ -787,10 +856,10 @@ export function AttendanceSessionsDrawer({
                     ? (selectedExtraShift === "half" ? "half" : "full")
                     : null
 
-                if (selectedDay === "Weekly Off" || selectedDay === "Holiday" || selectedStatus === "pending") {
+                if (selectedDay === "Weekly Off" || selectedDay === "Holiday" || effectiveStatus === "pending") {
                     await manualUpdateMutation.mutateAsync({
                         id: resolvedId,
-                        status: selectedStatus === "pending" ? "pending" : "verified",
+                        status: effectiveStatus === "pending" ? "pending" : "verified",
                         dayType: selectedDay,
                         isHalfDay,
                         isExtraDay: isExtraDay ? true : false,
@@ -798,7 +867,11 @@ export function AttendanceSessionsDrawer({
                         extraShiftType,
                         remarks: finalNote,
                     })
-                    refreshAndClose(`Attendance saved as ${selectedDay} (${selectedStatus}).`)
+                    refreshAndClose(
+                        effectiveStatus === "pending"
+                            ? `Attendance saved as ${selectedDay} (pending).`
+                            : `Day attendance verified as ${selectedDay}!`
+                    )
                     return
                 }
 
@@ -816,7 +889,7 @@ export function AttendanceSessionsDrawer({
 
             // Auto punch-out guard if approving while an "In Office" session lacks checkout
             const openSessions = draftSessions.filter((s) => !s.check_out && s.status !== "rejected")
-            if (selectedStatus === "verified" && openSessions.length > 0) {
+            if (effectiveStatus === "verified" && openSessions.length > 0) {
                 const now = new Date()
                 const timeFormatted = format(now, "hh:mm:ss a")
                 const sessionNumbers = openSessions.map((s) => `#${s.session_number || ""}`).join(", ")
@@ -845,7 +918,7 @@ export function AttendanceSessionsDrawer({
             }
 
             const preparedSessions =
-                selectedStatus === "verified"
+                effectiveStatus === "verified"
                     ? draftSessions.map((s) => (s.status === "rejected" ? s : { ...s, status: "verified" }))
                     : draftSessions
 
@@ -896,21 +969,31 @@ export function AttendanceSessionsDrawer({
     const requestedLeaveUnits = urgentLeaveHalfDay ? 0.5 : 1.0
     const remainingPaid = leaveBalance?.remainingPaid ?? 0
 
+    const effectiveFooterStatus = resolveEffectiveDayStatus({
+        selectedDay,
+        selectedStatus,
+        explicitPendingSelected,
+    })
+
     const footerPrimaryLabel =
         selectedDay === "On Leave"
             ? "Approve & Apply Leave"
-            : selectedDay === "Absent" || selectedStatus === "absent"
+            : selectedDay === "Absent" || effectiveFooterStatus === "absent"
                 ? "Confirm & Mark Absent"
-                : selectedStatus === "rejected"
+                : effectiveFooterStatus === "rejected"
                     ? "Confirm & Reject Day"
-                    : "Approve & Verify Day"
+                    : effectiveFooterStatus === "pending"
+                        ? "Save as Pending"
+                        : "Approve & Verify Day"
 
     const footerPrimaryClass =
         selectedDay === "On Leave"
             ? "bg-amber-600 hover:bg-amber-700 text-white"
-            : selectedDay === "Absent" || selectedStatus === "absent" || selectedStatus === "rejected"
+            : selectedDay === "Absent" || effectiveFooterStatus === "absent" || effectiveFooterStatus === "rejected"
                 ? "bg-rose-600 hover:bg-rose-700 text-white"
-                : "bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white"
+                : effectiveFooterStatus === "pending"
+                    ? "bg-amber-600 hover:bg-amber-700 text-white"
+                    : "bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white"
 
     return (
         <>
@@ -1073,14 +1156,20 @@ export function AttendanceSessionsDrawer({
                                 <Select
                                     value={selectedDay}
                                     onValueChange={(val: DaySelection) => {
+                                        const prevDay = selectedDay
                                         setSelectedDay(val)
                                         const nextStatus: StatusSelection =
                                             val === "Absent"
                                                 ? "absent"
-                                                : val === "On Leave" || selectedStatus === "absent"
+                                                : val === "On Leave"
                                                     ? "verified"
-                                                    : selectedStatus
+                                                    : prevDay === "Absent" || selectedStatus === "absent"
+                                                        ? (explicitPendingSelected ? "pending" : "verified")
+                                                        : selectedStatus
                                         setSelectedStatus(nextStatus)
+                                        if (val === "Absent" || val === "On Leave") {
+                                            setExplicitPendingSelected(false)
+                                        }
 
                                         if (!WORKING_DAY_OPTIONS.includes(val)) {
                                             setSelectedExtraShift("none")
@@ -1103,7 +1192,7 @@ export function AttendanceSessionsDrawer({
                                                     record,
                                                     officeSettings: activeOfficeSettings,
                                                     sessionNumber: draftSessions.length + 1,
-                                                    status: nextStatus === "verified" ? "verified" : "pending",
+                                                    status: nextStatus === "pending" && explicitPendingSelected ? "pending" : "verified",
                                                 })
                                                 setDraftSessions((prev) => [...prev, defaultSess])
                                             }
@@ -1132,6 +1221,7 @@ export function AttendanceSessionsDrawer({
                                     value={selectedStatus}
                                     onValueChange={(val: StatusSelection) => {
                                         setSelectedStatus(val)
+                                        setExplicitPendingSelected(val === "pending")
                                         if (val === "absent") {
                                             setSelectedDay("Absent")
                                             setSelectedExtraShift("none")
