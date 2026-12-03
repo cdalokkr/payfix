@@ -4,9 +4,9 @@ import { db } from '@/lib/db'
 import { profiles, officeSettings, officeClosures } from '@/lib/db/schema'
 import { eq, and, gte, lte } from 'drizzle-orm'
 import ExcelJS from 'exceljs'
+import { withTenantContext } from '@/lib/tenant/with-context'
 
-export async function GET(request: NextRequest) {
-    await connection()
+const handleGet = withTenantContext(async function GET(request: NextRequest) {
     try {
         // Verify user is authenticated
         const supabase = await createServerSupabaseClient()
@@ -98,6 +98,11 @@ export async function GET(request: NextRequest) {
             { status: 500 }
         )
     }
+})
+
+export async function GET(request: NextRequest) {
+    await connection()
+    return handleGet(request)
 }
 
 async function generateDailyTemplateExcelJS(

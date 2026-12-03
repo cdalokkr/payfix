@@ -57,5 +57,13 @@ jobs:
           # Test-only signing fixture; never used for deployments.
           SESSION_SECRET: ci-only-test-session-secret
 
-      - name: Build with Turbopack
-        run: pnpm run build:turbopack
+      - name: Build and analyze with Turbopack
+        run: pnpm run build:analyze
+
+      - name: Upload bundle analysis diagnostics
+        uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: next-bundle-analyze
+          path: .next/diagnostics/analyze
+          retention-days: 14

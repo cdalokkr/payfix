@@ -11,11 +11,12 @@ const nextConfig: NextConfig = {
     // Determine if we're in production for stricter CSP
     const isDev = process.env.NODE_ENV === 'development';
 
-    // Build CSP directives - stricter in production
-    const cspDirectives = [
+    // Strict CSP (no 'unsafe-eval') for public, auth, and superadmin routes
+    const buildCsp = (allowWasmEval: boolean) => [
       "default-src 'self'",
-      // 'unsafe-eval' is required by TensorFlow.js and WebGL/WASM kernel shader compilation for face biometrics
-      "script-src 'self' 'unsafe-eval' 'unsafe-inline' https://cdn.jsdelivr.net",
+      allowWasmEval
+        ? "script-src 'self' 'unsafe-eval' 'unsafe-inline' https://cdn.jsdelivr.net"
+        : "script-src 'self' 'unsafe-inline'",
       "style-src 'self' 'unsafe-inline'",
       "img-src 'self' data: blob: https:",
       "font-src 'self' data:",
@@ -29,6 +30,11 @@ const nextConfig: NextConfig = {
       !isDev ? "upgrade-insecure-requests" : "", // Force HTTPS only in production
       !isDev ? "block-all-mixed-content" : "", // Block mixed content only in production
     ].filter(Boolean).join('; ');
+
+    // React dev mode requires 'unsafe-eval' for HMR/callstack reconstruction; production keeps strict CSP without 'unsafe-eval'
+    const strictCspDirectives = buildCsp(isDev);
+    // 'unsafe-eval' is required by TensorFlow.js and WebGL/WASM kernel shader compilation for face biometrics
+    const biometricCspDirectives = buildCsp(true);
 
     return [
       {
@@ -52,7 +58,7 @@ const nextConfig: NextConfig = {
         ],
       },
       {
-        // tRPC API — short cache with stale-while-revalidate for GET queries
+        // tRPC API — private, no-store for tenant-scoped queries
         source: '/api/trpc/(.*)',
         headers: [
           {
@@ -62,7 +68,7 @@ const nextConfig: NextConfig = {
         ],
       },
       {
-        // All other routes — security headers + no-cache for HTML pages (excluding static/image/model assets)
+        // Baseline security headers for all non-static routes (public shells remain eligible for cacheComponents)
         source: '/((?!_next/static|_next/image|favicon.ico|images/|js/|models/).*)',
         headers: [
           // Prevent clickjacking
@@ -109,10 +115,10 @@ const nextConfig: NextConfig = {
             key: 'X-DNS-Prefetch-Control',
             value: 'on',
           },
-          // Content Security Policy
+          // Strict Content Security Policy by default
           {
             key: 'Content-Security-Policy',
-            value: cspDirectives,
+            value: strictCspDirectives,
           },
           // HTTP Strict Transport Security (HSTS) - Only in production
           ...(isDev ? [] : [{
@@ -128,7 +134,22 @@ const nextConfig: NextConfig = {
             key: 'Cross-Origin-Resource-Policy',
             value: 'same-origin',
           },
-          // Prevent browsers from caching sensitive HTML pages
+        ],
+      },
+      {
+        // Scope 'unsafe-eval' CSP strictly to routes that load biometric WASM/WebGL pipelines
+        source: '/(kiosk|mobile|admin|employee|moderator)(.*)',
+        headers: [
+          {
+            key: 'Content-Security-Policy',
+            value: biometricCspDirectives,
+          },
+        ],
+      },
+      {
+        // Prevent browsers/proxies from caching authenticated, kiosk, and API responses
+        source: '/(admin|employee|moderator|superadmin|mobile|kiosk|setup-password|deactive-account|api)(.*)',
+        headers: [
           {
             key: 'Cache-Control',
             value: 'no-store, no-cache, must-revalidate, proxy-revalidate',
@@ -194,6 +215,8 @@ const nextConfig: NextConfig = {
   reactCompiler: true,
 
   experimental: {
+    // Sandboxed memory-safe image optimization for untrusted uploads (self-hosted/local; Vercel uses platform optimizer)
+    imgOptSafeMode: true,
     // Optimize imports for tree-shaking heavy UI libraries
     // (Note: Next.js 16 already includes lucide-react, date-fns, and recharts by default)
     optimizePackageImports: [

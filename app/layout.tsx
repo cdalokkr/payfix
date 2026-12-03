@@ -4,16 +4,8 @@ import './globals.css'
 import { TRPCProvider } from '@/lib/trpc/provider'
 import { ThemeProvider } from '@/components/theme-provider'
 import { Toaster as SonnerToaster } from "@/components/ui/sonner"
-import dynamicImport from 'next/dynamic'
-
-// Lazy-load non-critical components (they render null but load JS modules)
-// Code-split to keep them off the initial bundle critical path
-const WebVitalsReporter = dynamicImport(
-  () => import('@/components/monitoring/web-vitals-reporter')
-)
-const PWARegister = dynamicImport(
-  () => import('@/components/pwa/pwa-register')
-)
+import { ClientRuntimeIslands } from '@/components/layout/client-runtime-islands'
+import { MotionProvider } from '@/components/layout/motion-provider'
 
 const inter = Inter({
   subsets: ['latin'],
@@ -147,12 +139,13 @@ export default function RootLayout({
           disableTransitionOnChange
         >
           <TRPCProvider>
-            <ToastProvider>
-              {children}
-            </ToastProvider>
+            <MotionProvider>
+              <ToastProvider>
+                {children}
+              </ToastProvider>
+            </MotionProvider>
             <SonnerToaster richColors position="top-center" />
-            <WebVitalsReporter debug={process.env.NODE_ENV === 'development'} />
-            <PWARegister />
+            <ClientRuntimeIslands debug={process.env.NODE_ENV === 'development'} />
           </TRPCProvider>
         </ThemeProvider>
       </body>

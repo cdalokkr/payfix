@@ -7,8 +7,8 @@
 @import './theme.css';
 
 :root {
-  --font-inter: 'Inter Variable', 'Geist', system-ui, sans-serif;
-  --font-sans: 'Inter Variable', 'Geist', system-ui, sans-serif;
+  /* --font-inter is injected by next/font/google in app/layout.tsx */
+  /* --font-sans is mapped to var(--font-inter) in app/theme.css */
   --radius: 0.625rem;
   --background: #fafafa;
   --foreground: #111827;

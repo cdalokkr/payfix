@@ -119,7 +119,7 @@ export function DashboardLayout({
   tenantLicenseExpiresAt
 }: DashboardLayoutProps) {
   const pathname = usePathname()
-  const [storedProfile, setStoredProfile] = useState<Profile | null>(() => getInitialProfile())
+  const [storedProfile, setStoredProfile] = useState<Profile | null>(null)
   const [isLoggingOut, setIsLoggingOut] = useState(false)
 
   // Listen for logout event to stop fetching data
@@ -133,9 +133,9 @@ export function DashboardLayout({
 
   // Use cached profile as initial data and always fetch fresh data in background
   const { data: profile, isLoading: profileLoading, isError: profileError } = trpc.profile.get.useQuery(undefined, {
-    staleTime: 30 * 1000, // 30 seconds
+    staleTime: 60 * 1000, // 60 seconds
     gcTime: 10 * 60 * 1000,
-    refetchOnMount: true, // Always refresh profile on mount
+    refetchOnMount: false, // Hydrate cleanly from server HydrationBoundary without redundant mount refetch
     refetchOnWindowFocus: false,
     enabled: !isLoggingOut,
     retry: 2,

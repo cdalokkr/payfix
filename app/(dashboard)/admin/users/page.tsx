@@ -1,6 +1,8 @@
+import { Suspense } from 'react'
 import type { Metadata } from 'next'
 import UserManagement from '@/features/users/components/user-management'
 import { UserManagementErrorBoundary } from './user-management-error-boundary'
+import UsersPageLoading from './loading'
 import { getServerClient } from '@/lib/trpc/server-client'
 import { headers } from 'next/headers'
 import { connection } from 'next/server'
@@ -12,7 +14,7 @@ export const metadata: Metadata = {
   robots: 'noindex, nofollow', // Admin pages should not be indexed
 }
 
-export default async function UsersPage() {
+async function UsersPageContent() {
   await connection()
   let initialData: any = undefined
   // The proxy derives this value from the registry-backed tenant. It is only
@@ -22,7 +24,7 @@ export default async function UsersPage() {
   const tenantScope = headerStore.get('x-tenant-id') || 'unresolved'
 
   try {
-    // Prefetch all users on the server for instant loading/hydration
+    // Stream users prefetch inside Suspense so the shell renders immediately
     const trpc = await getServerClient()
     initialData = await trpc.admin.users.getUsers({
       page: 1,
@@ -35,9 +37,15 @@ export default async function UsersPage() {
     // initialData remains undefined, hook will fetch on client as fallback
   }
 
+  return <UserManagement initialData={initialData} tenantScope={tenantScope} />
+}
+
+export default function UsersPage() {
   return (
     <UserManagementErrorBoundary>
-      <UserManagement initialData={initialData} tenantScope={tenantScope} />
+      <Suspense fallback={<UsersPageLoading />}>
+        <UsersPageContent />
+      </Suspense>
     </UserManagementErrorBoundary>
   )
 }

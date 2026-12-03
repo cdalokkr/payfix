@@ -8,6 +8,31 @@ import { officeSettings, officeLocations, designations, officeClosures } from '@
 import { eq, gte, sql, desc } from 'drizzle-orm'
 import { smartCacheManager } from './smart-cache-manager'
 import { tenantStorage } from '@/lib/tenant/store'
+import { revalidateTenantTag } from './tenant-cache'
+import {
+    getCachedOfficeSettingsRemote,
+    getCachedActiveOfficeLocationsRemote,
+    getCachedDesignationsRemote,
+    getCachedOfficeClosuresRemote,
+} from './cached-tenant-queries'
+
+function getTrustedTenantCacheTarget() {
+    const ctx = tenantStorage.getStore()
+    if (ctx?.trusted && ctx.tenantId && ctx.tenantSchema) {
+        return { tenantId: ctx.tenantId, tenantSchema: ctx.tenantSchema }
+    }
+    return null
+}
+
+function normalizeRemoteDates<T extends Record<string, any>>(row: T): T {
+    const normalized: Record<string, any> = { ...row }
+    for (const key of ['created_at', 'updated_at'] as const) {
+        if (typeof normalized[key] === 'string') {
+            normalized[key] = new Date(normalized[key])
+        }
+    }
+    return normalized as T
+}
 
 const CACHE_NAMESPACES = {
     SETTINGS: 'static:settings',
@@ -33,6 +58,11 @@ export class SmartCache {
      * Strict column projection: selects only required settings attributes
      */
     static async getOfficeSettingsCached() {
+        const tenantTarget = getTrustedTenantCacheTarget()
+        if (tenantTarget) {
+            return getCachedOfficeSettingsRemote(tenantTarget.tenantId, tenantTarget.tenantSchema)
+        }
+
         const cacheKey = tenantCacheKey('office_settings')
         const cached = await smartCacheManager.get<any>(cacheKey, CACHE_NAMESPACES.SETTINGS)
         if (cached) return cached
@@ -71,6 +101,11 @@ export class SmartCache {
      * Strict column projection: selects only geofencing coordinate metrics
      */
     static async getOfficeLocationsCached() {
+        const tenantTarget = getTrustedTenantCacheTarget()
+        if (tenantTarget) {
+            return getCachedActiveOfficeLocationsRemote(tenantTarget.tenantId, tenantTarget.tenantSchema)
+        }
+
         const cacheKey = tenantCacheKey('active_locations')
         const cached = await smartCacheManager.get<any[]>(cacheKey, CACHE_NAMESPACES.LOCATIONS)
         if (cached) return cached
@@ -108,6 +143,12 @@ export class SmartCache {
      * Strict column projection
      */
     static async getDesignationsCached() {
+        const tenantTarget = getTrustedTenantCacheTarget()
+        if (tenantTarget) {
+            const rows = await getCachedDesignationsRemote(tenantTarget.tenantId, tenantTarget.tenantSchema)
+            return rows.map(normalizeRemoteDates)
+        }
+
         const cacheKey = tenantCacheKey('all_designations')
         const cached = await smartCacheManager.get<any[]>(cacheKey, CACHE_NAMESPACES.DESIGNATIONS)
         if (cached) return cached
@@ -139,6 +180,12 @@ export class SmartCache {
      * Strict column projection
      */
     static async getOfficeClosuresCached() {
+        const tenantTarget = getTrustedTenantCacheTarget()
+        if (tenantTarget) {
+            const rows = await getCachedOfficeClosuresRemote(tenantTarget.tenantId, tenantTarget.tenantSchema)
+            return rows.map(normalizeRemoteDates)
+        }
+
         const cacheKey = tenantCacheKey('all_closures')
         const cached = await smartCacheManager.get<any[]>(cacheKey, CACHE_NAMESPACES.CLOSURES)
         if (cached) return cached
@@ -170,21 +217,29 @@ export class SmartCache {
     static invalidateSettings() {
         console.log(`[SMART-CACHE] Invalidating settings cache namespace`)
         smartCacheManager.invalidateNamespace(CACHE_NAMESPACES.SETTINGS)
+        const tenantTarget = getTrustedTenantCacheTarget()
+        if (tenantTarget) revalidateTenantTag(tenantTarget.tenantId, 'settings')
     }
 
     static invalidateLocations() {
         console.log(`[SMART-CACHE] Invalidating locations cache namespace`)
         smartCacheManager.invalidateNamespace(CACHE_NAMESPACES.LOCATIONS)
+        const tenantTarget = getTrustedTenantCacheTarget()
+        if (tenantTarget) revalidateTenantTag(tenantTarget.tenantId, 'locations')
     }
 
     static invalidateDesignations() {
         console.log(`[SMART-CACHE] Invalidating designations cache namespace`)
         smartCacheManager.invalidateNamespace(CACHE_NAMESPACES.DESIGNATIONS)
+        const tenantTarget = getTrustedTenantCacheTarget()
+        if (tenantTarget) revalidateTenantTag(tenantTarget.tenantId, 'designations')
     }
 
     static invalidateClosures() {
         console.log(`[SMART-CACHE] Invalidating closures cache namespace`)
         smartCacheManager.invalidateNamespace(CACHE_NAMESPACES.CLOSURES)
+        const tenantTarget = getTrustedTenantCacheTarget()
+        if (tenantTarget) revalidateTenantTag(tenantTarget.tenantId, 'closures')
     }
 
     /**
@@ -195,5 +250,12 @@ export class SmartCache {
         Object.values(CACHE_NAMESPACES).forEach(ns => {
             smartCacheManager.invalidateNamespace(ns)
         })
+        const tenantTarget = getTrustedTenantCacheTarget()
+        if (tenantTarget) {
+            revalidateTenantTag(tenantTarget.tenantId, 'settings')
+            revalidateTenantTag(tenantTarget.tenantId, 'locations')
+            revalidateTenantTag(tenantTarget.tenantId, 'designations')
+            revalidateTenantTag(tenantTarget.tenantId, 'closures')
+        }
     }
 }
