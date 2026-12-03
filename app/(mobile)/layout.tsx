@@ -1,6 +1,6 @@
 import { headers, cookies } from 'next/headers'
 import { redirect } from 'next/navigation'
-import { createServerSupabaseClient } from '@/lib/supabase/server'
+import { getRequestAuthProfile } from '@/lib/auth/request-auth'
 import '@/app/globals.css'
 import { MobileHeader } from './mobile-header'
 import { MobileBottomNav } from './mobile-bottom-nav'
@@ -20,25 +20,12 @@ export default async function MobileLayout({
     const fallbackBrandName = headersList.get('x-tenant-brand') || null
     const fallbackLogoUrl = headersList.get('x-tenant-logo') || null
 
-    // Check authentication for current request
-    const supabase = await createServerSupabaseClient()
-    const { data: { user } } = await supabase.auth.getUser()
+    // Check authentication & tenant profile (deduplicated per request across layout + page)
+    const { user, profile } = await getRequestAuthProfile()
 
     if (!user) {
         redirect('/login')
     }
-
-    // Direct query to tenant private schema for the authenticated user
-    const { db } = await import('@/lib/db')
-    const { profiles } = await import('@/lib/db/schema')
-    const { eq } = await import('drizzle-orm')
-    const { runWithRequestHeaders } = await import('@/lib/tenant/with-context')
-
-    const profile = await runWithRequestHeaders(async () => {
-        return await db.query.profiles.findFirst({
-            where: eq(profiles.id, user.id)
-        })
-    })
 
     if (!profile) {
         redirect('/login')

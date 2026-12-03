@@ -11,10 +11,16 @@ export function tenantTag(tenantId: string, resource: string, id?: string): stri
 
 /**
  * Revalidates all cached entries for a specific tenant resource.
+ * Safe to call in scripts and unit-test environments without a Next.js store.
  */
 export function revalidateTenantTag(tenantId: string, resource: string, id?: string): void {
+  if (process.env.NODE_ENV === 'test') return;
   const tag = tenantTag(tenantId, resource, id);
-  revalidateTag(tag, { expire: 0 });
+  try {
+    revalidateTag(tag, { expire: 0 });
+  } catch {
+    // Ignore when invoked outside an active Next.js server request/cache scope
+  }
 }
 
 /**

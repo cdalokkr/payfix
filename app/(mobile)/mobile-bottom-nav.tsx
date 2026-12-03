@@ -4,7 +4,7 @@ import { usePathname } from "next/navigation"
 import Link from "next/link"
 import { Home as IconHome, ClipboardCheck as IconChecklist, User2 as IconUser, TicketCheck as IconTicket } from "lucide-react"
 import { cn } from "@/lib/utils"
-import { motion } from "framer-motion"
+import { m } from "framer-motion"
 
 const navItems = [
     {
@@ -45,10 +45,10 @@ export function MobileBottomNav() {
                         <Link
                             key={item.href}
                             href={item.href}
-                            prefetch={true}
+                            prefetch="navigation"
                             className="relative flex flex-col items-center justify-center h-16 min-w-[64px] group"
                         >
-                            <motion.div
+                            <m.div
                                 whileTap={{ scale: 0.9 }}
                                 className="relative flex flex-col items-center gap-1"
                             >
@@ -64,7 +64,7 @@ export function MobileBottomNav() {
                                     />
                                     {/* Small indicator dot */}
                                     {isActive && (
-                                        <motion.span
+                                        <m.span
                                             layoutId="nav-dot"
                                             className="absolute -bottom-1 left-1/2 -translate-x-1/2 w-1 h-1 bg-primary rounded-full"
                                         />
@@ -76,7 +76,7 @@ export function MobileBottomNav() {
                                 )}>
                                     {item.label}
                                 </span>
-                            </motion.div>
+                            </m.div>
                         </Link>
                     )
                 })}

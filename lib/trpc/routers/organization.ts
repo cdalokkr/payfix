@@ -11,6 +11,8 @@ import { tenants, tenantBranding } from '@/lib/db/master-schema';
 import { eq } from 'drizzle-orm';
 import { clearTenantBrandingCache } from '@/lib/tenant/resolver';
 import { deleteTenantLogo } from '@/lib/utils/tenant-logo-upload';
+import { getCachedTenantBranding } from '@/lib/cache/cached-tenant-queries';
+import { revalidateTenantTag } from '@/lib/cache/tenant-cache';
 
 // Authorization middleware: allows Tenant Admin, Moderator, and SuperAdmin
 const tenantStaffProcedure = protectedProcedure.use(async ({ ctx, next }) => {
@@ -41,73 +43,12 @@ export const organizationRouter = router({
         return null;
       }
 
-      const [tenantRecord, brandingRecord] = await Promise.all([
-        masterDb.query.tenants.findFirst({
-          where: eq(tenants.id, tenantId),
-        }),
-        masterDb.query.tenantBranding.findFirst({
-          where: eq(tenantBranding.tenant_id, tenantId),
-        }).catch(() => null)
-      ]);
-
-      if (!tenantRecord) {
+      const brandingPayload = await getCachedTenantBranding(tenantId);
+      if (!brandingPayload) {
         throw new TRPCError({ code: 'NOT_FOUND', message: 'Tenant workspace not found' });
       }
 
-      return {
-        tenantId: tenantRecord.id,
-        slug: tenantRecord.slug,
-        companyName: tenantRecord.company_name,
-        adminEmail: tenantRecord.admin_email,
-        branding: brandingRecord ? {
-          appName: brandingRecord.app_name || tenantRecord.company_name,
-          shortName: brandingRecord.short_name || tenantRecord.company_name,
-          tagline: brandingRecord.tagline || null,
-          logoUrl: brandingRecord.logo_url || null,
-          faviconUrl: brandingRecord.favicon_url || null,
-          splashUrl: brandingRecord.splash_url || null,
-          primaryColor: brandingRecord.primary_color || '#4f46e5',
-          secondaryColor: brandingRecord.secondary_color || '#0f172a',
-          accentColor: brandingRecord.accent_color || '#f59e0b',
-          // Business details
-          companyLegalName: brandingRecord.company_legal_name || tenantRecord.company_name,
-          companyAddress: brandingRecord.company_address || null,
-          city: brandingRecord.city || null,
-          state: brandingRecord.state || null,
-          pincode: brandingRecord.pincode || null,
-          country: brandingRecord.country || 'India',
-          contactEmail: brandingRecord.contact_email || tenantRecord.admin_email,
-          contactPhone: brandingRecord.contact_phone || null,
-          website: brandingRecord.website || null,
-          taxId: brandingRecord.tax_id || null,
-          reportLogoHeight: brandingRecord.report_logo_height ?? 24,
-          reportLogoAlignment: (brandingRecord.report_logo_alignment as 'left' | 'center' | 'right') || 'left',
-          payslipNotes: brandingRecord.payslip_notes || 'This is a computer generated payslip and does not require a signature.',
-        } : {
-          appName: tenantRecord.company_name,
-          shortName: tenantRecord.company_name,
-          tagline: null,
-          logoUrl: null,
-          faviconUrl: null,
-          splashUrl: null,
-          primaryColor: '#4f46e5',
-          secondaryColor: '#0f172a',
-          accentColor: '#f59e0b',
-          companyLegalName: tenantRecord.company_name,
-          companyAddress: null,
-          city: null,
-          state: null,
-          pincode: null,
-          country: 'India',
-          contactEmail: tenantRecord.admin_email,
-          contactPhone: null,
-          website: null,
-          taxId: null,
-          reportLogoHeight: 24,
-          reportLogoAlignment: 'left' as const,
-          payslipNotes: 'This is a computer generated payslip and does not require a signature.',
-        }
-      };
+      return brandingPayload;
     } catch (error) {
       if (error instanceof TRPCError) throw error;
       console.error('[ORGANIZATION] getBranding error:', error);
@@ -156,7 +97,8 @@ export const organizationRouter = router({
           });
         }
 
-        // Invalidate resolver cache so web app, PWA, and reports see new logo immediately
+        // Invalidate resolver + cross-deployment remote cache so web app, PWA, and reports see new logo immediately
+        revalidateTenantTag(tenantId, 'branding');
         clearTenantBrandingCache(tenantId);
         if (ctx.tenant?.slug) {
           clearTenantBrandingCache(ctx.tenant.slug);
@@ -203,7 +145,8 @@ export const organizationRouter = router({
           });
         }
 
-        // Invalidate resolver cache
+        // Invalidate resolver + cross-deployment remote cache
+        revalidateTenantTag(tenantId, 'branding');
         clearTenantBrandingCache(tenantId);
         if (ctx.tenant?.slug) {
           clearTenantBrandingCache(ctx.tenant.slug);
@@ -279,7 +222,8 @@ export const organizationRouter = router({
           });
         }
 
-        // Invalidate cache
+        // Invalidate resolver + cross-deployment remote cache
+        revalidateTenantTag(tenantId, 'branding');
         clearTenantBrandingCache(tenantId);
         if (ctx.tenant?.slug) {
           clearTenantBrandingCache(ctx.tenant.slug);

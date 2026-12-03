@@ -1,6 +1,5 @@
 body {
-  @apply overscroll-none;
-  background-color: #fafafa !important;
+  @apply overscroll-none bg-background text-foreground;
 }
 
 :root {

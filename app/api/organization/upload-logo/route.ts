@@ -7,6 +7,8 @@ import { db, centralDb } from '@/lib/db';
 import { profiles } from '@/lib/db/schema';
 import { eq } from 'drizzle-orm';
 import { clearTenantBrandingCache } from '@/lib/tenant/resolver';
+import { runWithRequestHeaders } from '@/lib/tenant/with-context';
+import { revalidateTenantTag } from '@/lib/cache/tenant-cache';
 
 const MAX_LOGO_SIZE = 2 * 1024 * 1024; // 2MB
 const ALLOWED_MIME_TYPES = new Set([
@@ -48,11 +50,13 @@ export async function POST(request: NextRequest) {
     }
 
     if (!userRole) {
-      // Check tenant-scoped db
-      const scopedProfile = await db.query.profiles.findFirst({
-        where: eq(profiles.id, user.id),
-        columns: { id: true, role: true, tenant_id: true }
-      }).catch(() => null);
+      // Check tenant-scoped db inside request tenant context
+      const scopedProfile = await runWithRequestHeaders<{ id: string; role: string | null; tenant_id: string | null } | undefined>(() =>
+        db.query.profiles.findFirst({
+          where: eq(profiles.id, user.id),
+          columns: { id: true, role: true, tenant_id: true }
+        })
+      ).catch(() => null);
 
       if (scopedProfile) {
         userRole = scopedProfile.role;
@@ -176,7 +180,8 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // 7. Clear Resolver In-Memory Cache
+    // 7. Clear Resolver & Cross-Deployment Remote Cache
+    revalidateTenantTag(tenantId, 'branding');
     clearTenantBrandingCache(tenantId);
 
     return NextResponse.json({

@@ -6,8 +6,9 @@ import { eq } from 'drizzle-orm'
 import ExcelJS from 'exceljs'
 import { AttendanceService } from '@/lib/services/attendance.service'
 import { SalaryService } from '@/lib/services/salary.service'
+import { withTenantContext } from '@/lib/tenant/with-context'
 
-export async function POST(request: NextRequest) {
+export const POST = withTenantContext(async function POST(request: NextRequest) {
     try {
         // Verify user is authenticated
         const supabase = await createServerSupabaseClient()
@@ -102,7 +103,7 @@ export async function POST(request: NextRequest) {
             { status: 500 }
         )
     }
-}
+})
 
 /**
  * Helper to parse a time string in 12-hour or 24-hour format into standard HH:MM (24-hour).

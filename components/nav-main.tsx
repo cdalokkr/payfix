@@ -4,7 +4,7 @@ import * as React from "react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { ChevronRight } from "lucide-react"
-import { motion, AnimatePresence } from "framer-motion"
+import { m } from "framer-motion"
 
 
 import { cn } from "@/lib/utils"
@@ -128,7 +128,7 @@ const NavItemComponent = React.memo(({ item, pathname }: { item: NavItem; pathna
 
 
                             {isActive && (
-                                <motion.div
+                                <m.div
                                     layoutId="active-pill-collapsible"
                                     className="absolute inset-0 bg-[#E0E1FF] rounded-lg -z-10"
                                     initial={{ opacity: 0 }}
@@ -155,7 +155,7 @@ const NavItemComponent = React.memo(({ item, pathname }: { item: NavItem; pathna
                                                     : "text-[#9CA3AF] hover:text-[#4F46E5] hover:bg-[#EEEEFF]"
                                             )}
                                         >
-                                            <Link href={child.href} className="flex items-center gap-3 w-full">
+                                            <Link href={child.href} prefetch="navigation" className="flex items-center gap-3 w-full">
                                                 {ChildIcon && <ChildIcon className={cn("h-4 w-4", childIsActive && "text-primary")} />}
                                                 <span className="text-sm">{child.title}</span>
                                             </Link>
@@ -183,7 +183,7 @@ const NavItemComponent = React.memo(({ item, pathname }: { item: NavItem; pathna
                         : "text-[#6B7280] hover:bg-[#EEEEFF] hover:text-[#4F46E5]"
                 )}
             >
-                <Link href={item.href} className="flex items-center gap-3 w-full">
+                <Link href={item.href} prefetch="navigation" className="flex items-center gap-3 w-full">
                     <div className="relative flex items-center justify-center">
                         {Icon && <Icon className={cn(
                             "h-5 w-5 transition-transform duration-200",
@@ -198,7 +198,7 @@ const NavItemComponent = React.memo(({ item, pathname }: { item: NavItem; pathna
                     )}
 
                     {isActive && (
-                        <motion.div
+                        <m.div
                             layoutId="active-pill-leaf"
                             className="absolute inset-0 bg-[#E0E1FF] rounded-lg -z-10"
                             initial={{ opacity: 0 }}
