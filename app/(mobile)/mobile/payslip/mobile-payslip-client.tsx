@@ -652,17 +652,30 @@ export function MobilePayslipClient({ profile }: { profile: any }) {
                                 className="bg-white dark:bg-slate-900 border dark:border-slate-800 rounded-[1.5rem] overflow-hidden shadow-md"
                             >
                                 <div className="overflow-x-auto">
-                                    <table className="w-full text-left border-collapse">
+                                    <table className="w-full min-w-[540px] text-left border-collapse">
                                         <thead>
                                             <tr className="bg-slate-100 dark:bg-slate-800/50 text-[10px] font-black uppercase tracking-wider text-slate-500 border-b border-slate-200 dark:border-slate-800">
-                                                <th className="px-4 py-3">Month-Year</th>
-                                                <th className="px-4 py-3 text-right">Net Salary</th>
-                                                <th className="px-4 py-3 text-right">Paid Amount</th>
-                                                <th className="px-4 py-3 text-right">Balance</th>
+                                                <th className="px-3 py-3 whitespace-nowrap">Month-Year</th>
+                                                <th className="px-3 py-3 text-right whitespace-nowrap">Total Earning</th>
+                                                <th className="px-3 py-3 text-right whitespace-nowrap">Total Deduction</th>
+                                                <th className="px-3 py-3 text-right whitespace-nowrap">Net Salary</th>
+                                                <th className="px-3 py-3 text-right whitespace-nowrap">Paid Amount</th>
+                                                <th className="px-3 py-3 text-right whitespace-nowrap">Balance</th>
                                             </tr>
                                         </thead>
                                         <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
                                             {paybook.map((slip: any) => {
+                                                const bd = slip.salary_breakdown as Record<string, any> | null
+                                                const totalEarning = bd
+                                                    ? (Number(bd.gross_salary ?? slip.gross_salary ?? 0) + Number(bd.extra_day_payment || 0))
+                                                    : (Number(slip.gross_salary) || 0)
+                                                const totalDeduction = bd
+                                                    ? (
+                                                        Number(slip.absence_deduction ?? bd.absence_deduction ?? 0) +
+                                                        Number(bd.other_deductions || 0) +
+                                                        Number(slip.advance_recovery ?? bd.total_advance_recovery ?? bd.advance_recovery ?? 0)
+                                                      )
+                                                    : ((Number(slip.absence_deduction) || 0) + (Number(slip.advance_recovery) || 0))
                                                 const netSalary = Number(slip.take_home) || 0
                                                 const paidAmount = slip.payments?.reduce((s: number, p: any) => s + (Number(p.amount) || 0), 0) || 0
                                                 const balance = netSalary - paidAmount
@@ -670,16 +683,18 @@ export function MobilePayslipClient({ profile }: { profile: any }) {
                                                 
                                                 return (
                                                     <tr key={slip.id} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/30 transition-colors">
-                                                        <td className="px-4 py-3.5 font-bold text-slate-900 dark:text-white">{monthYear}</td>
-                                                        <td className="px-4 py-3.5 text-right font-semibold text-slate-700 dark:text-slate-300 tabular-nums">{formatCurr(netSalary)}</td>
-                                                        <td className="px-4 py-3.5 text-right tabular-nums">
+                                                        <td className="px-3 py-3.5 font-bold text-slate-900 dark:text-white whitespace-nowrap">{monthYear}</td>
+                                                        <td className="px-3 py-3.5 text-right font-semibold text-emerald-600 dark:text-emerald-400 tabular-nums whitespace-nowrap">{formatCurr(totalEarning)}</td>
+                                                        <td className="px-3 py-3.5 text-right font-semibold text-rose-500 dark:text-rose-400 tabular-nums whitespace-nowrap">{formatCurr(totalDeduction)}</td>
+                                                        <td className="px-3 py-3.5 text-right font-semibold text-slate-700 dark:text-slate-300 tabular-nums whitespace-nowrap">{formatCurr(netSalary)}</td>
+                                                        <td className="px-3 py-3.5 text-right tabular-nums whitespace-nowrap">
                                                             {paidAmount > 0 ? (
                                                                 <span className="font-bold text-emerald-600">{formatCurr(paidAmount)}</span>
                                                             ) : (
                                                                 <span className="font-medium text-slate-400 dark:text-slate-600">Unpaid</span>
                                                             )}
                                                         </td>
-                                                        <td className="px-4 py-3.5 text-right tabular-nums">
+                                                        <td className="px-3 py-3.5 text-right tabular-nums whitespace-nowrap">
                                                             {balance > 0 ? (
                                                                 <span className="font-bold text-orange-500">{formatCurr(balance)}</span>
                                                             ) : (
@@ -692,15 +707,35 @@ export function MobilePayslipClient({ profile }: { profile: any }) {
                                         </tbody>
                                         <tfoot>
                                             {(() => {
+                                                const totalEarningsAll = paybook.reduce((sum: number, s: any) => {
+                                                    const bd = s.salary_breakdown as Record<string, any> | null
+                                                    const earn = bd
+                                                        ? (Number(bd.gross_salary ?? s.gross_salary ?? 0) + Number(bd.extra_day_payment || 0))
+                                                        : (Number(s.gross_salary) || 0)
+                                                    return sum + earn
+                                                }, 0)
+                                                const totalDeductionsAll = paybook.reduce((sum: number, s: any) => {
+                                                    const bd = s.salary_breakdown as Record<string, any> | null
+                                                    const ded = bd
+                                                        ? (
+                                                            Number(s.absence_deduction ?? bd.absence_deduction ?? 0) +
+                                                            Number(bd.other_deductions || 0) +
+                                                            Number(s.advance_recovery ?? bd.total_advance_recovery ?? bd.advance_recovery ?? 0)
+                                                          )
+                                                        : ((Number(s.absence_deduction) || 0) + (Number(s.advance_recovery) || 0))
+                                                    return sum + ded
+                                                }, 0)
                                                 const totalNet = paybook.reduce((sum: number, s: any) => sum + (Number(s.take_home) || 0), 0)
                                                 const totalPaid = paybook.reduce((sum: number, s: any) => sum + (s.payments?.reduce((pSum: number, p: any) => pSum + (Number(p.amount) || 0), 0) || 0), 0)
                                                 const totalBalance = totalNet - totalPaid
                                                 return (
                                                     <tr className="bg-slate-50 dark:bg-slate-800/30 font-black text-xs border-t-2 border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white">
-                                                        <td className="px-4 py-4 uppercase tracking-wider text-[10px] text-slate-500">Total All</td>
-                                                        <td className="px-4 py-4 text-right tabular-nums text-slate-900 dark:text-white">{formatCurr(totalNet)}</td>
-                                                        <td className="px-4 py-4 text-right tabular-nums text-emerald-600">{formatCurr(totalPaid)}</td>
-                                                        <td className="px-4 py-4 text-right tabular-nums text-orange-500">{formatCurr(totalBalance)}</td>
+                                                        <td className="px-3 py-4 uppercase tracking-wider text-[10px] text-slate-500 whitespace-nowrap">Total All</td>
+                                                        <td className="px-3 py-4 text-right tabular-nums text-emerald-600 dark:text-emerald-400 whitespace-nowrap">{formatCurr(totalEarningsAll)}</td>
+                                                        <td className="px-3 py-4 text-right tabular-nums text-rose-500 dark:text-rose-400 whitespace-nowrap">{formatCurr(totalDeductionsAll)}</td>
+                                                        <td className="px-3 py-4 text-right tabular-nums text-slate-900 dark:text-white whitespace-nowrap">{formatCurr(totalNet)}</td>
+                                                        <td className="px-3 py-4 text-right tabular-nums text-emerald-600 whitespace-nowrap">{formatCurr(totalPaid)}</td>
+                                                        <td className="px-3 py-4 text-right tabular-nums text-orange-500 whitespace-nowrap">{formatCurr(totalBalance)}</td>
                                                     </tr>
                                                 )
                                             })()}

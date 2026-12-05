@@ -125,6 +125,13 @@ export const adminNavItems: NavGroup[] = [
         description: "Generate and view payslips"
       },
       {
+        title: "Salary Book",
+        href: "/admin/payroll/salary-book",
+        icon: "BookOpen",
+        moduleId: "salary",
+        description: "Staff salary & advance passbook ledger"
+      },
+      {
         title: "Office Settings",
         href: "/admin/payroll/settings",
         icon: "Settings",
@@ -273,6 +280,13 @@ export const moderatorNavItems: NavGroup[] = [
         icon: "Receipt",
         moduleId: "salary",
         description: "Generate and view payslips"
+      },
+      {
+        title: "Salary Book",
+        href: "/moderator/payroll/salary-book",
+        icon: "BookOpen",
+        moduleId: "salary",
+        description: "Staff salary & advance passbook ledger"
       },
     ]
   },

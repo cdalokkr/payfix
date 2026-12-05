@@ -271,6 +271,27 @@ export const salaryRouter = router({
             return await SalaryService.getMyPaybook(ctx.profile.id)
         }),
 
+    // ==========================================
+    // ADMIN / MODERATOR SALARY BOOK (PASSBOOK)
+    // ==========================================
+
+    getSalaryBookEmployees: moderatorProcedure
+        .query(async () => {
+            return await SalaryService.getSalaryBookEmployees()
+        }),
+
+    getSalaryBook: moderatorProcedure
+        .input(z.object({
+            profileId: z.string().uuid(),
+            fromMonth: z.number().min(1).max(12).optional(),
+            fromYear: z.number().min(2020).max(2100).optional(),
+            toMonth: z.number().min(1).max(12).optional(),
+            toYear: z.number().min(2020).max(2100).optional(),
+        }))
+        .query(async ({ input }) => {
+            return await SalaryService.getSalaryBook(input)
+        }),
+
     markSalaryPaid: moderatorProcedure
         .input(z.object({
             summaryId: z.string().uuid(),

@@ -1737,5 +1737,443 @@ export class SalaryService {
 
         return { inserted, updated, skipped, errors }
     }
+
+    // ==========================================
+    // ADMIN / MODERATOR SALARY BOOK (PASSBOOK)
+    // ==========================================
+
+    /** Get all non-deleted staff profiles for Salary Book dropdown (active first) */
+    static async getSalaryBookEmployees() {
+        const rows = await db.query.profiles.findMany({
+            where: ne(profiles.status, 'deleted'),
+            columns: {
+                id: true,
+                full_name: true,
+                email: true,
+                mobile_no: true,
+                role: true,
+                status: true,
+                avatar_url: true,
+            },
+            with: {
+                designation: {
+                    columns: { name: true }
+                }
+            },
+            orderBy: [asc(profiles.full_name)],
+        })
+
+        return rows
+            .map(r => ({
+                id: r.id,
+                full_name: r.full_name,
+                email: r.email,
+                mobile_no: r.mobile_no,
+                role: r.role,
+                status: r.status,
+                avatar_url: r.avatar_url,
+                designation_name: r.designation?.name || null,
+            }))
+            .sort((a, b) => {
+                if (a.status === 'active' && b.status !== 'active') return -1
+                if (a.status !== 'active' && b.status === 'active') return 1
+                return (a.full_name || '').localeCompare(b.full_name || '')
+            })
+    }
+
+    /** Pure bank-passbook ledger builder from payslips, advances, and salary payments */
+    static buildSalaryBookLedger({
+        summaries,
+        advances,
+        fromMonth,
+        fromYear,
+        toMonth,
+        toYear,
+    }: {
+        summaries: Array<{
+            id: string
+            month: number
+            year: number
+            total_working_days?: number
+            total_present_days?: number
+            total_absent_days?: number
+            total_half_days?: number
+            total_leaves?: number
+            gross_salary?: string | number | null
+            absence_deduction?: string | number | null
+            net_salary?: string | number | null
+            advance_recovery?: string | number | null
+            take_home?: string | number | null
+            salary_breakdown?: any
+            updated_at?: Date | string | null
+            created_at?: Date | string | null
+            payments?: Array<{
+                id: string
+                amount: string | number
+                paid_mode: string
+                pay_date: string
+                pay_reference_no?: string | null
+                payment_remarks?: string | null
+                created_at?: Date | string | null
+            }>
+        }>
+        advances: Array<{
+            id: string
+            date: string
+            amount: string | number
+            particulars: string
+            status: string
+            adjusted_in_month?: number | null
+            adjusted_in_year?: number | null
+            created_at?: Date | string | null
+        }>
+        fromMonth?: number
+        fromYear?: number
+        toMonth?: number
+        toYear?: number
+    }) {
+        type RawEvent = {
+            id: string
+            date: string
+            sortOrder: number
+            createdMs: number
+            secondaryDate: string | null
+            type: 'advance' | 'salary' | 'payment'
+            title: string
+            particulars: string
+            month: number | null
+            year: number | null
+            grossEarning: number
+            deduction: number
+            netEarning: number
+            advanceTaken: number
+            advanceRecovered: number
+            regularAdvanceRecovered: number
+            carryForwardRecovered: number
+            carryForwardGenerated: number
+            takeHome: number
+            paidAmount: number
+            statusLabel: string
+            balanceDelta: number
+        }
+
+        const rawEvents: RawEvent[] = []
+        let pendingAdvanceBalance = 0
+
+        for (const adv of advances) {
+            const amt = Number(adv.amount) || 0
+            if (adv.status === 'pending') {
+                pendingAdvanceBalance += amt
+            }
+            // Carry-forward rows are internal transfers of an already-recorded advance deficit, not fresh cash advances
+            if (adv.particulars?.startsWith('Salary deficit carry-forward from')) {
+                continue
+            }
+
+            const [yStr, mStr] = (adv.date || '').split('-')
+            const statusLabel = adv.status === 'adjusted' && adv.adjusted_in_month && adv.adjusted_in_year
+                ? `Adjusted (${MONTH_NAMES[adv.adjusted_in_month - 1]?.slice(0, 3) || adv.adjusted_in_month} ${adv.adjusted_in_year})`
+                : 'Pending'
+
+            rawEvents.push({
+                id: `adv-${adv.id}`,
+                date: adv.date,
+                sortOrder: 1,
+                createdMs: adv.created_at ? new Date(adv.created_at).getTime() : 0,
+                secondaryDate: null,
+                type: 'advance',
+                title: 'Advance Taken',
+                particulars: adv.particulars || 'Advance',
+                month: Number(mStr) || null,
+                year: Number(yStr) || null,
+                grossEarning: 0,
+                deduction: 0,
+                netEarning: 0,
+                advanceTaken: Number(amt.toFixed(2)),
+                advanceRecovered: 0,
+                regularAdvanceRecovered: 0,
+                carryForwardRecovered: 0,
+                carryForwardGenerated: 0,
+                takeHome: 0,
+                paidAmount: 0,
+                statusLabel,
+                balanceDelta: -amt,
+            })
+        }
+
+        for (const s of summaries) {
+            const bd = (s.salary_breakdown as Record<string, any> | null) || null
+            const lastDay = new Date(s.year, s.month, 0).getDate()
+            const monthEndDate = `${s.year}-${String(s.month).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`
+            const monthName = MONTH_NAMES[s.month - 1] || String(s.month)
+
+            const grossEarning = bd
+                ? (Number(bd.gross_salary ?? s.gross_salary ?? 0) + Number(bd.extra_day_payment || 0))
+                : (Number(s.gross_salary) || 0)
+            const absenceAndOtherDed = bd
+                ? (Number(s.absence_deduction ?? bd.absence_deduction ?? 0) + Number(bd.other_deductions || 0))
+                : (Number(s.absence_deduction) || 0)
+            const netEarning = Number(s.net_salary ?? (grossEarning - absenceAndOtherDed)) || 0
+
+            const regularAdvRec = bd?.carry_forward_recovery !== undefined
+                ? Number(bd.advance_recovery || 0)
+                : Number(s.advance_recovery ?? bd?.advance_recovery ?? 0)
+            const cfRec = Number(bd?.carry_forward_recovery || 0)
+            const totalAdvRec = Number(s.advance_recovery ?? bd?.total_advance_recovery ?? (regularAdvRec + cfRec)) || 0
+            const cfGenerated = Number(bd?.carry_forward || 0)
+            const takeHome = Number(s.take_home) || 0
+            const extraDays = Number(bd?.extra_days || 0)
+
+            const payments = s.payments || []
+            const paidForSlip = payments.reduce((sum, p) => sum + (Number(p.amount) || 0), 0)
+
+            let salaryStatus = 'Unpaid'
+            if (takeHome === 0 && totalAdvRec > 0) {
+                salaryStatus = cfGenerated > 0 ? 'Adjusted + CF' : 'Adjusted via Adv.'
+            } else if (paidForSlip >= takeHome && takeHome > 0) {
+                salaryStatus = 'Paid'
+            } else if (paidForSlip > 0) {
+                salaryStatus = 'Partially Paid'
+            }
+
+            const attendanceDetail = `P: ${s.total_present_days ?? 0}, A: ${s.total_absent_days ?? 0}, H: ${s.total_half_days ?? 0}, L: ${s.total_leaves ?? 0}${extraDays > 0 ? `, Ex: ${extraDays}` : ''}`
+            const genDate = s.updated_at || s.created_at
+            const secondaryDate = genDate ? new Date(genDate).toISOString().slice(0, 10) : null
+
+            rawEvents.push({
+                id: `sal-${s.id}`,
+                date: monthEndDate,
+                sortOrder: 2,
+                createdMs: genDate ? new Date(genDate).getTime() : 0,
+                secondaryDate,
+                type: 'salary',
+                title: `${monthName} ${s.year} Salary`,
+                particulars: attendanceDetail,
+                month: s.month,
+                year: s.year,
+                grossEarning: Number(grossEarning.toFixed(2)),
+                deduction: Number(absenceAndOtherDed.toFixed(2)),
+                netEarning: Number(netEarning.toFixed(2)),
+                advanceTaken: 0,
+                advanceRecovered: Number(totalAdvRec.toFixed(2)),
+                regularAdvanceRecovered: Number(regularAdvRec.toFixed(2)),
+                carryForwardRecovered: Number(cfRec.toFixed(2)),
+                carryForwardGenerated: Number(cfGenerated.toFixed(2)),
+                takeHome: Number(takeHome.toFixed(2)),
+                paidAmount: 0,
+                statusLabel: salaryStatus,
+                balanceDelta: netEarning,
+            })
+
+            for (const pm of payments) {
+                const paidAmt = Number(pm.amount) || 0
+                if (paidAmt <= 0) continue
+                const modeLabel = (pm.paid_mode || 'paid').replace(/_/g, ' ').toUpperCase()
+                const parts = [
+                    modeLabel,
+                    pm.pay_reference_no ? `Ref: ${pm.pay_reference_no}` : null,
+                    pm.payment_remarks || null,
+                ].filter(Boolean)
+
+                rawEvents.push({
+                    id: `pay-${pm.id}`,
+                    date: pm.pay_date,
+                    sortOrder: 3,
+                    createdMs: pm.created_at ? new Date(pm.created_at).getTime() : 0,
+                    secondaryDate: null,
+                    type: 'payment',
+                    title: `Payment (${monthName.slice(0, 3)} ${s.year})`,
+                    particulars: parts.join(' · '),
+                    month: s.month,
+                    year: s.year,
+                    grossEarning: 0,
+                    deduction: 0,
+                    netEarning: 0,
+                    advanceTaken: 0,
+                    advanceRecovered: 0,
+                    regularAdvanceRecovered: 0,
+                    carryForwardRecovered: 0,
+                    carryForwardGenerated: 0,
+                    takeHome: 0,
+                    paidAmount: Number(paidAmt.toFixed(2)),
+                    statusLabel: 'Paid',
+                    balanceDelta: -paidAmt,
+                })
+            }
+        }
+
+        rawEvents.sort((a, b) => {
+            if (a.date !== b.date) return a.date.localeCompare(b.date)
+            if (a.sortOrder !== b.sortOrder) return a.sortOrder - b.sortOrder
+            return a.createdMs - b.createdMs
+        })
+
+        const fromDateStr = fromYear && fromMonth
+            ? `${fromYear}-${String(fromMonth).padStart(2, '0')}-01`
+            : null
+        const toDateStr = toYear && toMonth
+            ? `${toYear}-${String(toMonth).padStart(2, '0')}-${String(new Date(toYear, toMonth, 0).getDate()).padStart(2, '0')}`
+            : null
+
+        let running = 0
+        let openingBalance = 0
+        let hasSetOpening = false
+
+        let lifetimeGross = 0
+        let lifetimeDeductions = 0
+        let lifetimeNet = 0
+        let lifetimeAdvances = 0
+        let lifetimePaid = 0
+
+        let periodGross = 0
+        let periodDeductions = 0
+        let periodNet = 0
+        let periodAdvances = 0
+        let periodAdvanceRecovered = 0
+        let periodPaid = 0
+
+        const entries: Array<RawEvent & { runningBalance: number }> = []
+
+        for (const ev of rawEvents) {
+            lifetimeGross += ev.grossEarning
+            lifetimeDeductions += ev.deduction
+            lifetimeNet += ev.netEarning
+            lifetimeAdvances += ev.advanceTaken
+            lifetimePaid += ev.paidAmount
+
+            const beforeFrom = fromDateStr ? ev.date < fromDateStr : false
+            const afterTo = toDateStr ? ev.date > toDateStr : false
+
+            if (!beforeFrom && !hasSetOpening) {
+                openingBalance = Number(running.toFixed(2))
+                hasSetOpening = true
+            }
+
+            running += ev.balanceDelta
+
+            if (!beforeFrom && !afterTo) {
+                periodGross += ev.grossEarning
+                periodDeductions += ev.deduction
+                periodNet += ev.netEarning
+                periodAdvances += ev.advanceTaken
+                periodAdvanceRecovered += ev.advanceRecovered
+                periodPaid += ev.paidAmount
+
+                entries.push({
+                    ...ev,
+                    runningBalance: Number(running.toFixed(2)),
+                })
+            }
+        }
+
+        if (!hasSetOpening) {
+            openingBalance = Number(running.toFixed(2))
+        }
+
+        const closingBalance = entries.length > 0
+            ? entries[entries.length - 1].runningBalance
+            : openingBalance
+
+        const overallAmountDue = Number((lifetimeNet - lifetimeAdvances - lifetimePaid).toFixed(2))
+
+        return {
+            openingBalance,
+            entries,
+            summary: {
+                totalGrossEarning: Number(periodGross.toFixed(2)),
+                totalDeductions: Number(periodDeductions.toFixed(2)),
+                totalNetEarning: Number(periodNet.toFixed(2)),
+                totalAdvancesTaken: Number(periodAdvances.toFixed(2)),
+                totalAdvanceRecovered: Number(periodAdvanceRecovered.toFixed(2)),
+                totalPaid: Number(periodPaid.toFixed(2)),
+                closingBalance: Number(closingBalance.toFixed(2)),
+                pendingAdvanceBalance: Number(pendingAdvanceBalance.toFixed(2)),
+                overallAmountDue,
+                lifetimeGrossEarning: Number(lifetimeGross.toFixed(2)),
+                lifetimeDeductions: Number(lifetimeDeductions.toFixed(2)),
+                lifetimeNetEarning: Number(lifetimeNet.toFixed(2)),
+                lifetimeAdvancesTaken: Number(lifetimeAdvances.toFixed(2)),
+                lifetimePaid: Number(lifetimePaid.toFixed(2)),
+            }
+        }
+    }
+
+    /** Fetch full Salary Book passbook for a staff member and optional month/year range */
+    static async getSalaryBook({
+        profileId,
+        fromMonth,
+        fromYear,
+        toMonth,
+        toYear,
+    }: {
+        profileId: string
+        fromMonth?: number
+        fromYear?: number
+        toMonth?: number
+        toYear?: number
+    }) {
+        const [employee, summaries, advances] = await Promise.all([
+            db.query.profiles.findFirst({
+                where: eq(profiles.id, profileId),
+                columns: {
+                    id: true,
+                    full_name: true,
+                    email: true,
+                    mobile_no: true,
+                    role: true,
+                    status: true,
+                    avatar_url: true,
+                },
+                with: {
+                    designation: {
+                        columns: { name: true }
+                    }
+                }
+            }),
+            db.query.monthlyAttendanceSummary.findMany({
+                where: and(
+                    eq(monthlyAttendanceSummary.profile_id, profileId),
+                    eq(monthlyAttendanceSummary.status, 'payslip_generated')
+                ),
+                with: {
+                    payments: {
+                        orderBy: [asc(salaryPayments.pay_date), asc(salaryPayments.created_at)]
+                    }
+                },
+                orderBy: [asc(monthlyAttendanceSummary.year), asc(monthlyAttendanceSummary.month)],
+            }),
+            db.query.employeeAdvances.findMany({
+                where: eq(employeeAdvances.profile_id, profileId),
+                orderBy: [asc(employeeAdvances.date), asc(employeeAdvances.created_at)],
+            }),
+        ])
+
+        if (!employee) {
+            throw new TRPCError({ code: 'NOT_FOUND', message: 'Staff member not found' })
+        }
+
+        const ledger = this.buildSalaryBookLedger({
+            summaries,
+            advances,
+            fromMonth,
+            fromYear,
+            toMonth,
+            toYear,
+        })
+
+        return {
+            employee: {
+                id: employee.id,
+                full_name: employee.full_name,
+                email: employee.email,
+                mobile_no: employee.mobile_no,
+                role: employee.role,
+                status: employee.status,
+                avatar_url: employee.avatar_url,
+                designation_name: employee.designation?.name || null,
+            },
+            ...ledger,
+        }
+    }
 }
 

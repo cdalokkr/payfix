@@ -280,3 +280,171 @@ describe('SalaryService.applyPayslipCalculation out-of-order & cascade behavior'
         expect(novAdv?.adjusted_in_month).toBe(11)
     })
 })
+
+describe('SalaryService.buildSalaryBookLedger', () => {
+    const sampleSummaries = [
+        {
+            id: 's-aug',
+            month: 8,
+            year: 2026,
+            total_present_days: 22,
+            total_absent_days: 2,
+            total_half_days: 0,
+            total_leaves: 1,
+            gross_salary: '16000.00',
+            absence_deduction: '1032.26',
+            net_salary: '15483.87',
+            advance_recovery: '14000.00',
+            take_home: '1483.87',
+            salary_breakdown: {
+                gross_salary: 16000,
+                extra_day_payment: 516.13,
+                extra_days: 1,
+                absence_deduction: 1032.26,
+                other_deductions: 0,
+                advance_recovery: 14000,
+                carry_forward_recovery: 0,
+                total_advance_recovery: 14000,
+                carry_forward: 0,
+            },
+            payments: [
+                {
+                    id: 'p-aug',
+                    amount: '1483.87',
+                    paid_mode: 'bank_transfer',
+                    pay_date: '2026-09-02',
+                    pay_reference_no: 'UTR123',
+                },
+            ],
+        },
+        {
+            id: 's-sep',
+            month: 9,
+            year: 2026,
+            total_present_days: 26,
+            total_absent_days: 0,
+            total_half_days: 0,
+            total_leaves: 0,
+            gross_salary: '16000.00',
+            absence_deduction: '0.00',
+            net_salary: '17066.67',
+            advance_recovery: '30000.00',
+            take_home: '0.00',
+            salary_breakdown: {
+                gross_salary: 16000,
+                extra_day_payment: 1066.67,
+                extra_days: 2,
+                absence_deduction: 0,
+                other_deductions: 0,
+                advance_recovery: 30000,
+                carry_forward_recovery: 0,
+                total_advance_recovery: 30000,
+                carry_forward: 12933.33,
+            },
+            payments: [],
+        },
+        {
+            id: 's-oct',
+            month: 10,
+            year: 2026,
+            total_present_days: 24,
+            total_absent_days: 1,
+            total_half_days: 0,
+            total_leaves: 1,
+            gross_salary: '16000.00',
+            absence_deduction: '516.13',
+            net_salary: '18064.52',
+            advance_recovery: '12933.33',
+            take_home: '5131.19',
+            salary_breakdown: {
+                gross_salary: 16000,
+                extra_day_payment: 2580.65,
+                extra_days: 5,
+                absence_deduction: 516.13,
+                other_deductions: 0,
+                advance_recovery: 0,
+                carry_forward_recovery: 12933.33,
+                total_advance_recovery: 12933.33,
+                carry_forward: 0,
+            },
+            payments: [],
+        },
+    ]
+
+    const sampleAdvances = [
+        {
+            id: 'a-aug',
+            date: '2026-08-03',
+            amount: '14000.00',
+            particulars: 'Advance Cash In Hand',
+            status: 'adjusted',
+            adjusted_in_month: 8,
+            adjusted_in_year: 2026,
+        },
+        {
+            id: 'a-sep',
+            date: '2026-09-18',
+            amount: '30000.00',
+            particulars: 'NEFT Advance',
+            status: 'adjusted',
+            adjusted_in_month: 9,
+            adjusted_in_year: 2026,
+        },
+        {
+            id: 'a-cf-sep',
+            date: '2026-10-01',
+            amount: '12933.33',
+            particulars: 'Salary deficit carry-forward from September 2026 payslip',
+            status: 'adjusted',
+            adjusted_in_month: 10,
+            adjusted_in_year: 2026,
+        },
+    ]
+
+    it('builds chronological bank-passbook ledger without double-counting carry-forward rows', () => {
+        const book = SalaryService.buildSalaryBookLedger({
+            summaries: sampleSummaries,
+            advances: sampleAdvances,
+        })
+
+        // 2 advances + 3 salaries + 1 payment = 6 entries (carry-forward row excluded from double-debit)
+        expect(book.entries).toHaveLength(6)
+        expect(book.openingBalance).toBe(0)
+        expect(book.entries.map(e => `${e.date}:${e.type}:${e.runningBalance}`)).toEqual([
+            '2026-08-03:advance:-14000',
+            '2026-08-31:salary:1483.87',
+            '2026-09-02:payment:0',
+            '2026-09-18:advance:-30000',
+            '2026-09-30:salary:-12933.33',
+            '2026-10-31:salary:5131.19',
+        ])
+
+        expect(book.summary.totalNetEarning).toBe(50615.06)
+        expect(book.summary.totalAdvancesTaken).toBe(44000)
+        expect(book.summary.totalPaid).toBe(1483.87)
+        expect(book.summary.closingBalance).toBe(5131.19)
+        expect(book.summary.overallAmountDue).toBe(5131.19)
+    })
+
+    it('calculates opening balance and period totals accurately when filtered by month/year range', () => {
+        const book = SalaryService.buildSalaryBookLedger({
+            summaries: sampleSummaries,
+            advances: sampleAdvances,
+            fromMonth: 9,
+            fromYear: 2026,
+            toMonth: 10,
+            toYear: 2026,
+        })
+
+        // Aug ended at +1483.87 before Sep 1
+        expect(book.openingBalance).toBe(1483.87)
+        // Sep-Oct includes 2026-09-02 payment, 2026-09-18 advance, 2026-09-30 salary, 2026-10-31 salary
+        expect(book.entries).toHaveLength(4)
+        expect(book.summary.totalNetEarning).toBe(35131.19)
+        expect(book.summary.totalAdvancesTaken).toBe(30000)
+        expect(book.summary.totalPaid).toBe(1483.87)
+        // 1483.87 + 35131.19 - 30000 - 1483.87 = 5131.19
+        expect(book.summary.closingBalance).toBe(5131.19)
+    })
+})
+

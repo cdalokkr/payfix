@@ -31,6 +31,7 @@ import {
 
   // Payroll & Salary icons
   Banknote,
+  BookOpen,
   CalendarCheck,
   CalendarDays,
   CalendarOff,
@@ -80,6 +81,7 @@ export const Icons: Record<string, React.ElementType> = {
 
   // Payroll & Salary icons
   Banknote,
+  BookOpen,
   CalendarCheck,
   CalendarDays,
   CalendarOff,
