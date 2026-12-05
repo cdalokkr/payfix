@@ -10,7 +10,7 @@ import {
     officeClosures,
     salaryPayments
 } from '@/lib/db/schema'
-import { eq, and, gte, lte, desc, sql, inArray, or, ne, gt } from 'drizzle-orm'
+import { eq, and, asc, gte, lte, desc, sql, inArray, or, ne, gt } from 'drizzle-orm'
 import { TRPCError } from '@trpc/server'
 import { SmartCache } from '@/lib/cache/smart-cache'
 
@@ -141,11 +141,118 @@ export class SalaryService {
         })
     }
 
+    /** Pure payslip financial calculation helper */
+    static calculatePayslipAmounts({
+        salarySetup,
+        totalWorkingDays,
+        absentDays,
+        halfDays,
+        extraDays,
+        multiplier,
+        advances,
+    }: {
+        salarySetup: {
+            basic_salary: string | number | null
+            hra: string | number | null
+            da: string | number | null
+            ta: string | number | null
+            special_allowance: string | number | null
+            incentive: string | number | null
+            other_deductions: string | number | null
+        }
+        totalWorkingDays: number
+        absentDays: number
+        halfDays: number
+        extraDays: number
+        multiplier: number
+        advances: Array<{ amount: string | number | null; particulars: string | null }>
+    }) {
+        const basic = Number(salarySetup.basic_salary) || 0
+        const hra = Number(salarySetup.hra) || 0
+        const da = Number(salarySetup.da) || 0
+        const ta = Number(salarySetup.ta) || 0
+        const special = Number(salarySetup.special_allowance) || 0
+        const incentiveAmt = Number(salarySetup.incentive) || 0
+        const otherDeductions = Number(salarySetup.other_deductions) || 0
+
+        const grossSalary = basic + hra + da + ta + special + incentiveAmt
+        const totalWorkingDaysVal = totalWorkingDays || 1
+        const absentDaysVal = absentDays || 0
+        const halfDaysVal = halfDays || 0
+        const extraDaysVal = extraDays || 0
+
+        // Pro-rate absence deduction
+        const perDayRate = grossSalary / totalWorkingDaysVal
+        const extraDayPayment = extraDaysVal * perDayRate
+        const absentDeductionVal = absentDaysVal * multiplier * perDayRate
+        const halfDayDeductionVal = halfDaysVal * 0.5 * perDayRate
+        const leaveDeductionVal = 0
+        const absenceDeduction = absentDeductionVal + halfDayDeductionVal
+
+        const netSalary = grossSalary + extraDayPayment - absenceDeduction - otherDeductions
+
+        let carryForwardRecovery = 0
+        let regularAdvanceRecovery = 0
+        for (const adv of advances) {
+            const amt = Number(adv.amount) || 0
+            if (adv.particulars?.startsWith('Salary deficit carry-forward from')) {
+                carryForwardRecovery += amt
+            } else {
+                regularAdvanceRecovery += amt
+            }
+        }
+        const advanceTotal = carryForwardRecovery + regularAdvanceRecovery
+
+        const rawTakeHome = netSalary - advanceTotal
+
+        // Handle negative take-home: carry forward deficit as next-month advance
+        const isNegative = rawTakeHome < 0
+        const carryForwardAmount = isNegative ? Math.abs(rawTakeHome) : 0
+        const actualTakeHome = isNegative ? 0 : rawTakeHome
+
+        return {
+            grossSalary,
+            absenceDeduction,
+            netSalary,
+            advanceTotal,
+            actualTakeHome,
+            carryForwardAmount,
+            isNegative,
+            salaryBreakdownBase: {
+                basic_salary: basic,
+                hra,
+                da,
+                ta,
+                special_allowance: special,
+                incentive: incentiveAmt,
+                gross_salary: grossSalary,
+                total_working_days: totalWorkingDaysVal,
+                absent_days: absentDaysVal,
+                half_days: halfDaysVal,
+                extra_days: extraDaysVal,
+                extra_day_payment: Number(extraDayPayment.toFixed(2)),
+                absent_deduction_multiplier: multiplier,
+                per_day_rate: Number(perDayRate.toFixed(2)),
+                absence_deduction: Number(absenceDeduction.toFixed(2)),
+                absent_deduction: Number(absentDeductionVal.toFixed(2)),
+                half_day_deduction: Number(halfDayDeductionVal.toFixed(2)),
+                leave_deduction: Number(leaveDeductionVal.toFixed(2)),
+                other_deductions: otherDeductions,
+                net_salary: Number(netSalary.toFixed(2)),
+                advance_recovery: Number(regularAdvanceRecovery.toFixed(2)),
+                carry_forward_recovery: Number(carryForwardRecovery.toFixed(2)),
+                total_advance_recovery: Number(advanceTotal.toFixed(2)),
+                take_home: Number(actualTakeHome.toFixed(2)),
+                carry_forward: Number(carryForwardAmount.toFixed(2)),
+            }
+        }
+    }
+
     /** Get applicable salary for a specific month/year */
-    static async getActiveSalaryForPeriod(profileId: string, month: number, year: number) {
+    static async getActiveSalaryForPeriod(profileId: string, month: number, year: number, client: any = db) {
         // Find the salary record that covers this period
         // Active record where effective_from <= target period AND (effective_to is null OR effective_to >= target period)
-        const setups = await db.query.employeeSalarySetup.findMany({
+        const setups = await client.query.employeeSalarySetup.findMany({
             where: eq(employeeSalarySetup.profile_id, profileId),
             orderBy: [desc(employeeSalarySetup.effective_from_year), desc(employeeSalarySetup.effective_from_month)],
         })
@@ -406,7 +513,8 @@ export class SalaryService {
             const salarySetup = await this.getActiveSalaryForPeriod(
                 existingSummary.profile_id,
                 existingSummary.month,
-                existingSummary.year
+                existingSummary.year,
+                client
             )
 
             if (!salarySetup) {
@@ -424,58 +532,220 @@ export class SalaryService {
                 return updated
             }
 
-            const officeSettingsData = await SmartCache.getOfficeSettingsCached()
-            const multiplier = officeSettingsData?.absent_deduction_multiplier ?? 1
+            return await this.applyPayslipCalculation({
+                summary: existingSummary,
+                salarySetup,
+                metricsOverride: metrics,
+                resetPaymentFields: true,
+                cascade: true,
+                client,
+            })
+        }
 
-            const basic = Number(salarySetup.basic_salary) || 0
-            const hra = Number(salarySetup.hra) || 0
-            const da = Number(salarySetup.da) || 0
-            const ta = Number(salarySetup.ta) || 0
-            const special = Number(salarySetup.special_allowance) || 0
-            const incentiveAmt = Number(salarySetup.incentive) || 0
-            const otherDeductions = Number(salarySetup.other_deductions) || 0
+        return existingSummary
+    }
 
-            const grossSalary = basic + hra + da + ta + special + incentiveAmt
-            const totalWorkingDaysVal = metrics.totalWorkingDays || 1
-            const absentDaysVal = metrics.absentDays || 0
-            const halfDaysVal = metrics.halfDays || 0
-            const extraDaysVal = metrics.extraDays || 0
+    /**
+     * Shared payslip calculation, advance allocation, carry-forward sync,
+     * and chronological cascade for any subsequent unpaid generated payslips.
+     */
+    static async applyPayslipCalculation({
+        summary,
+        salarySetup,
+        metricsOverride,
+        resetPaymentFields = false,
+        cascade = true,
+        client = db,
+    }: {
+        summary: {
+            id: string
+            profile_id: string
+            month: number
+            year: number
+            status: string
+            total_working_days?: number
+            total_present_days?: number
+            total_absent_days?: number
+            total_half_days?: number
+            total_leaves?: number
+            salary_breakdown?: any
+        }
+        salarySetup: any
+        metricsOverride?: {
+            totalWorkingDays: number
+            presentDays: number
+            halfDays: number
+            absentDays: number
+            leaveDays: number
+            totalWorkingHours: number
+            totalExtraHours: number
+            extraDays: number
+            source?: string
+        }
+        resetPaymentFields?: boolean
+        cascade?: boolean
+        client?: any
+    }) {
+        const officeSettingsData = await SmartCache.getOfficeSettingsCached()
+        const multiplier = officeSettingsData?.absent_deduction_multiplier ?? 1
 
-            // Pro-rate absence deduction
-            const perDayRate = grossSalary / totalWorkingDaysVal
-            const extraDayPayment = extraDaysVal * perDayRate
-            const absentDeductionVal = absentDaysVal * multiplier * perDayRate
-            const halfDayDeductionVal = halfDaysVal * 0.5 * perDayRate
-            const leaveDeductionVal = 0
-            const absenceDeduction = absentDeductionVal + halfDayDeductionVal
+        const existingBD = (summary.salary_breakdown as Record<string, any> | null) || null
+        const totalWorkingDays = metricsOverride ? metricsOverride.totalWorkingDays : (summary.total_working_days || 1)
+        const absentDays = metricsOverride ? metricsOverride.absentDays : (summary.total_absent_days || 0)
+        const halfDays = metricsOverride ? metricsOverride.halfDays : (summary.total_half_days || 0)
+        const extraDays = metricsOverride ? (metricsOverride.extraDays || 0) : (existingBD?.extra_days || 0)
 
-            const netSalary = grossSalary + extraDayPayment - absenceDeduction - otherDeductions
+        const lastDay = new Date(summary.year, summary.month, 0).getDate()
+        const endDate = `${summary.year}-${String(summary.month).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`
+        const targetPeriod = summary.year * 100 + summary.month
 
-            const lastDay = new Date(existingSummary.year, existingSummary.month, 0).getDate()
-            const endDate = `${existingSummary.year}-${String(existingSummary.month).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`
+        // Find future payslip_generated summaries for this employee (used to protect paid periods and cascade)
+        const futureSummaries = await client.query.monthlyAttendanceSummary.findMany({
+            where: and(
+                eq(monthlyAttendanceSummary.profile_id, summary.profile_id),
+                eq(monthlyAttendanceSummary.status, 'payslip_generated'),
+                sql`(${monthlyAttendanceSummary.year} * 100 + ${monthlyAttendanceSummary.month}) > ${targetPeriod}`
+            ),
+            with: {
+                payments: { columns: { id: true } }
+            },
+            orderBy: [asc(monthlyAttendanceSummary.year), asc(monthlyAttendanceSummary.month)]
+        })
 
-            // Reset any wrongly adjusted advances for this employee:
-            // 1. Advances adjusted in a month prior to their actual date.
-            // 2. Advances adjusted in this month but their date is in the future.
+        const paidFuturePeriods = new Set<number>()
+        for (const fs of futureSummaries) {
+            const isPaid = (Number(fs.paid_amount) || 0) > 0 || (fs.payments && fs.payments.length > 0)
+            if (isPaid) {
+                paidFuturePeriods.add(fs.year * 100 + fs.month)
+            }
+        }
+
+        // Reset wrongly adjusted advances for this employee:
+        // 1. Advances adjusted in a month strictly prior to their own date's month.
+        // 2. Advances adjusted in THIS target month/year whose date is after endDate.
+        await client.update(employeeAdvances).set({
+            status: 'pending',
+            adjusted_in_month: null,
+            adjusted_in_year: null,
+        }).where(and(
+            eq(employeeAdvances.profile_id, summary.profile_id),
+            eq(employeeAdvances.status, 'adjusted'),
+            or(
+                sql`(${employeeAdvances.date}::date > (${employeeAdvances.adjusted_in_year}::text || '-' || LPAD(${employeeAdvances.adjusted_in_month}::text, 2, '0') || '-01')::date + INTERVAL '1 month' - INTERVAL '1 day')`,
+                and(
+                    eq(employeeAdvances.adjusted_in_month, summary.month),
+                    eq(employeeAdvances.adjusted_in_year, summary.year),
+                    gt(employeeAdvances.date, endDate)
+                )
+            )
+        ))
+
+        // Reclaim advances dated <= endDate that were prematurely absorbed by a LATER unpaid month
+        const prematurelyAdjusted = await client.select({
+            id: employeeAdvances.id,
+            adjusted_in_month: employeeAdvances.adjusted_in_month,
+            adjusted_in_year: employeeAdvances.adjusted_in_year,
+        }).from(employeeAdvances).where(and(
+            eq(employeeAdvances.profile_id, summary.profile_id),
+            eq(employeeAdvances.status, 'adjusted'),
+            lte(employeeAdvances.date, endDate),
+            sql`(${employeeAdvances.adjusted_in_year} * 100 + ${employeeAdvances.adjusted_in_month}) > ${targetPeriod}`
+        ))
+
+        const reclaimIds = prematurelyAdjusted
+            .filter((adv: any) => {
+                if (!adv.adjusted_in_year || !adv.adjusted_in_month) return false
+                const adjPeriod = adv.adjusted_in_year * 100 + adv.adjusted_in_month
+                return !paidFuturePeriods.has(adjPeriod)
+            })
+            .map((adv: any) => adv.id)
+
+        if (reclaimIds.length > 0) {
             await client.update(employeeAdvances).set({
                 status: 'pending',
                 adjusted_in_month: null,
                 adjusted_in_year: null,
-            }).where(and(
-                eq(employeeAdvances.profile_id, existingSummary.profile_id),
-                eq(employeeAdvances.status, 'adjusted'),
-                or(
-                    sql`(${employeeAdvances.date}::date > (${employeeAdvances.adjusted_in_year}::text || '-' || LPAD(${employeeAdvances.adjusted_in_month}::text, 2, '0') || '-01')::date + INTERVAL '1 month' - INTERVAL '1 day')`,
-                    gt(employeeAdvances.date, endDate)
-                )
-            ))
+            }).where(inArray(employeeAdvances.id, reclaimIds))
+        }
 
-            // Get pending advances + adjusted advances for this target month/year
-            const advancesList = await client.select({
-                amount: employeeAdvances.amount,
-                particulars: employeeAdvances.particulars,
-            }).from(employeeAdvances).where(and(
-                eq(employeeAdvances.profile_id, existingSummary.profile_id),
+        // Get pending advances (<= endDate) + advances already adjusted in this target month/year
+        const advancesList = await client.select({
+            amount: employeeAdvances.amount,
+            particulars: employeeAdvances.particulars,
+        }).from(employeeAdvances).where(and(
+            eq(employeeAdvances.profile_id, summary.profile_id),
+            or(
+                and(
+                    eq(employeeAdvances.status, 'pending'),
+                    lte(employeeAdvances.date, endDate)
+                ),
+                and(
+                    eq(employeeAdvances.status, 'adjusted'),
+                    eq(employeeAdvances.adjusted_in_month, summary.month),
+                    eq(employeeAdvances.adjusted_in_year, summary.year)
+                )
+            )
+        ))
+
+        const calc = this.calculatePayslipAmounts({
+            salarySetup,
+            totalWorkingDays,
+            absentDays,
+            halfDays,
+            extraDays,
+            multiplier,
+            advances: advancesList,
+        })
+
+        const sourceValue = metricsOverride?.source || existingBD?.source
+        const salaryBreakdown = {
+            ...calc.salaryBreakdownBase,
+            ...(sourceValue ? { source: sourceValue } : {}),
+        }
+
+        const updatePayload: Record<string, any> = {
+            status: 'payslip_generated',
+            gross_salary: calc.grossSalary.toFixed(2),
+            absence_deduction: calc.absenceDeduction.toFixed(2),
+            net_salary: calc.netSalary.toFixed(2),
+            advance_recovery: calc.advanceTotal.toFixed(2),
+            take_home: calc.actualTakeHome.toFixed(2),
+            salary_breakdown: salaryBreakdown,
+            updated_at: new Date(),
+        }
+
+        if (metricsOverride) {
+            updatePayload.total_working_days = metricsOverride.totalWorkingDays
+            updatePayload.total_present_days = metricsOverride.presentDays
+            updatePayload.total_absent_days = metricsOverride.absentDays
+            updatePayload.total_half_days = metricsOverride.halfDays
+            updatePayload.total_leaves = metricsOverride.leaveDays
+            updatePayload.total_working_hours = metricsOverride.totalWorkingHours.toFixed(2)
+            updatePayload.total_extra_hours = metricsOverride.totalExtraHours.toFixed(2)
+        }
+
+        if (resetPaymentFields) {
+            updatePayload.paid_mode = null
+            updatePayload.pay_date = null
+            updatePayload.pay_reference_no = null
+            updatePayload.payment_remarks = null
+            updatePayload.paid_by = null
+            updatePayload.paid_at = null
+        }
+
+        const [updated] = await client.update(monthlyAttendanceSummary)
+            .set(updatePayload)
+            .where(eq(monthlyAttendanceSummary.id, summary.id))
+            .returning()
+
+        // Mark eligible advances as adjusted in this month/year, or reset if none
+        if (calc.advanceTotal > 0) {
+            await client.update(employeeAdvances).set({
+                status: 'adjusted',
+                adjusted_in_month: summary.month,
+                adjusted_in_year: summary.year,
+            }).where(and(
+                eq(employeeAdvances.profile_id, summary.profile_id),
                 or(
                     and(
                         eq(employeeAdvances.status, 'pending'),
@@ -483,143 +753,52 @@ export class SalaryService {
                     ),
                     and(
                         eq(employeeAdvances.status, 'adjusted'),
-                        eq(employeeAdvances.adjusted_in_month, existingSummary.month),
-                        eq(employeeAdvances.adjusted_in_year, existingSummary.year)
+                        eq(employeeAdvances.adjusted_in_month, summary.month),
+                        eq(employeeAdvances.adjusted_in_year, summary.year)
                     )
                 )
             ))
+        } else {
+            await client.update(employeeAdvances).set({
+                status: 'pending',
+                adjusted_in_month: null,
+                adjusted_in_year: null,
+            }).where(and(
+                eq(employeeAdvances.profile_id, summary.profile_id),
+                eq(employeeAdvances.status, 'adjusted'),
+                eq(employeeAdvances.adjusted_in_month, summary.month),
+                eq(employeeAdvances.adjusted_in_year, summary.year)
+            ))
+        }
 
-            let carryForwardRecovery = 0
-            let regularAdvanceRecovery = 0
-            for (const adv of advancesList) {
-                const amt = Number(adv.amount) || 0
-                if (adv.particulars?.startsWith('Salary deficit carry-forward from')) {
-                    carryForwardRecovery += amt
-                } else {
-                    regularAdvanceRecovery += amt
-                }
-            }
-            const advanceTotal = carryForwardRecovery + regularAdvanceRecovery
+        // Sync carry-forward advance for next month (delete stale carry-forward unless locked into a paid future period)
+        const carryForwardParticulars = `Salary deficit carry-forward from ${MONTH_NAMES[summary.month - 1]} ${summary.year} payslip`
+        const existingCarryForwards = await client.select({
+            id: employeeAdvances.id,
+            status: employeeAdvances.status,
+            adjusted_in_month: employeeAdvances.adjusted_in_month,
+            adjusted_in_year: employeeAdvances.adjusted_in_year,
+        }).from(employeeAdvances).where(and(
+            eq(employeeAdvances.profile_id, summary.profile_id),
+            eq(employeeAdvances.particulars, carryForwardParticulars)
+        ))
 
-            const rawTakeHome = netSalary - advanceTotal
+        const lockedPaidCf = existingCarryForwards.some((cf: any) =>
+            cf.status === 'adjusted' &&
+            cf.adjusted_in_year &&
+            cf.adjusted_in_month &&
+            paidFuturePeriods.has(cf.adjusted_in_year * 100 + cf.adjusted_in_month)
+        )
 
-            // Handle negative take-home: carry forward deficit as next-month advance
-            const isNegative = rawTakeHome < 0
-            const carryForwardAmount = isNegative ? Math.abs(rawTakeHome) : 0
-            const actualTakeHome = isNegative ? 0 : rawTakeHome
-
-            const salaryBreakdown = {
-                basic_salary: basic,
-                hra,
-                da,
-                ta,
-                special_allowance: special,
-                incentive: incentiveAmt,
-                gross_salary: grossSalary,
-                total_working_days: totalWorkingDaysVal,
-                absent_days: absentDaysVal,
-                half_days: halfDaysVal,
-                extra_days: extraDaysVal,
-                extra_day_payment: Number(extraDayPayment.toFixed(2)),
-                absent_deduction_multiplier: multiplier,
-                per_day_rate: Number(perDayRate.toFixed(2)),
-                absence_deduction: Number(absenceDeduction.toFixed(2)),
-                absent_deduction: Number(absentDeductionVal.toFixed(2)),
-                half_day_deduction: Number(halfDayDeductionVal.toFixed(2)),
-                leave_deduction: Number(leaveDeductionVal.toFixed(2)),
-                other_deductions: otherDeductions,
-                net_salary: Number(netSalary.toFixed(2)),
-                advance_recovery: Number(regularAdvanceRecovery.toFixed(2)),
-                carry_forward_recovery: Number(carryForwardRecovery.toFixed(2)),
-                total_advance_recovery: Number(advanceTotal.toFixed(2)),
-                take_home: Number(actualTakeHome.toFixed(2)),
-                carry_forward: Number(carryForwardAmount.toFixed(2)),
-                source: metrics.source || (existingSummary.salary_breakdown as any)?.source || 'compiled'
-            }
-
-            // Update summary with new metrics and recalculated payslip, resetting payment details
-            const [updated] = await client.update(monthlyAttendanceSummary).set({
-                total_working_days: metrics.totalWorkingDays,
-                total_present_days: metrics.presentDays,
-                total_absent_days: metrics.absentDays,
-                total_half_days: metrics.halfDays,
-                total_leaves: metrics.leaveDays,
-                total_working_hours: metrics.totalWorkingHours.toFixed(2),
-                total_extra_hours: metrics.totalExtraHours.toFixed(2),
-                gross_salary: grossSalary.toFixed(2),
-                absence_deduction: absenceDeduction.toFixed(2),
-                net_salary: netSalary.toFixed(2),
-                advance_recovery: advanceTotal.toFixed(2),
-                take_home: actualTakeHome.toFixed(2),
-                salary_breakdown: salaryBreakdown,
-                paid_mode: null,
-                pay_date: null,
-                pay_reference_no: null,
-                payment_remarks: null,
-                paid_by: null,
-                paid_at: null,
-                updated_at: new Date(),
-            }).where(eq(monthlyAttendanceSummary.id, existingSummary.id)).returning()
-
-            // Update advances status ONLY if payslip is generated or already generated
-            const isGenerated = existingSummary.status === 'payslip_generated'
-            if (isGenerated) {
-                if (advanceTotal > 0) {
-                    await client.update(employeeAdvances).set({
-                        status: 'adjusted',
-                        adjusted_in_month: existingSummary.month,
-                        adjusted_in_year: existingSummary.year,
-                    }).where(and(
-                        eq(employeeAdvances.profile_id, existingSummary.profile_id),
-                        or(
-                            and(
-                                eq(employeeAdvances.status, 'pending'),
-                                lte(employeeAdvances.date, endDate)
-                            ),
-                            and(
-                                eq(employeeAdvances.status, 'adjusted'),
-                                eq(employeeAdvances.adjusted_in_month, existingSummary.month),
-                                eq(employeeAdvances.adjusted_in_year, existingSummary.year)
-                            )
-                        )
-                    ))
-                } else {
-                    await client.update(employeeAdvances).set({
-                        status: 'pending',
-                        adjusted_in_month: null,
-                        adjusted_in_year: null,
-                    }).where(and(
-                        eq(employeeAdvances.profile_id, existingSummary.profile_id),
-                        eq(employeeAdvances.status, 'adjusted'),
-                        eq(employeeAdvances.adjusted_in_month, existingSummary.month),
-                        eq(employeeAdvances.adjusted_in_year, existingSummary.year)
-                    ))
-                }
-            } else {
-                // If it is draft/set_for_salary, ensure no advances remain marked as adjusted for this month/year
-                await client.update(employeeAdvances).set({
-                    status: 'pending',
-                    adjusted_in_month: null,
-                    adjusted_in_year: null,
-                }).where(and(
-                    eq(employeeAdvances.profile_id, existingSummary.profile_id),
-                    eq(employeeAdvances.status, 'adjusted'),
-                    eq(employeeAdvances.adjusted_in_month, existingSummary.month),
-                    eq(employeeAdvances.adjusted_in_year, existingSummary.year)
-                ))
-            }
-
-            // Delete the existing carry-forward advance for this month/year first to prevent duplicate carry-forward
-            const carryForwardParticulars = `Salary deficit carry-forward from ${MONTH_NAMES[existingSummary.month - 1]} ${existingSummary.year} payslip`
+        if (!lockedPaidCf) {
             await client.delete(employeeAdvances).where(and(
-                eq(employeeAdvances.profile_id, existingSummary.profile_id),
+                eq(employeeAdvances.profile_id, summary.profile_id),
                 eq(employeeAdvances.particulars, carryForwardParticulars)
             ))
 
-            // Create new carry-forward if negative take-home
-            if (isNegative && carryForwardAmount > 0) {
-                let nextMonth = existingSummary.month + 1
-                let nextYear = existingSummary.year
+            if (calc.isNegative && calc.carryForwardAmount > 0) {
+                let nextMonth = summary.month + 1
+                let nextYear = summary.year
                 if (nextMonth > 12) {
                     nextMonth = 1
                     nextYear += 1
@@ -627,19 +806,41 @@ export class SalaryService {
                 const advanceDate = `${nextYear}-${String(nextMonth).padStart(2, '0')}-01`
 
                 await client.insert(employeeAdvances).values({
-                    profile_id: existingSummary.profile_id,
+                    profile_id: summary.profile_id,
                     date: advanceDate,
-                    amount: carryForwardAmount.toFixed(2),
+                    amount: calc.carryForwardAmount.toFixed(2),
                     particulars: carryForwardParticulars,
                     status: 'pending',
-                    created_by: existingSummary.profile_id,
+                    created_by: summary.profile_id, // system-generated
                 })
             }
-
-            return updated
         }
 
-        return existingSummary
+        // Cascade recalculation chronologically to any subsequent unpaid generated payslips
+        if (cascade && futureSummaries.length > 0) {
+            for (const nextSummary of futureSummaries) {
+                const nextPeriod = nextSummary.year * 100 + nextSummary.month
+                if (paidFuturePeriods.has(nextPeriod)) continue
+
+                const nextSalarySetup = await this.getActiveSalaryForPeriod(
+                    nextSummary.profile_id,
+                    nextSummary.month,
+                    nextSummary.year,
+                    client
+                )
+                if (!nextSalarySetup) continue
+
+                await this.applyPayslipCalculation({
+                    summary: nextSummary,
+                    salarySetup: nextSalarySetup,
+                    resetPaymentFields: false,
+                    cascade: false,
+                    client,
+                })
+            }
+        }
+
+        return updated
     }
 
     // ==========================================
@@ -1073,9 +1274,14 @@ export class SalaryService {
             orderBy: [desc(employeeSalarySetup.effective_from_year), desc(employeeSalarySetup.effective_from_month)],
         })
 
+        // Process chronologically so earlier months absorb advances and cascade carry-forwards to later months
+        const sortedSummaries = [...summaries].sort(
+            (a, b) => (a.year * 100 + a.month) - (b.year * 100 + b.month)
+        )
+
         const results = []
 
-        for (const summary of summaries) {
+        for (const summary of sortedSummaries) {
             // Find applicable salary setup in-memory
             const employeeSetups = allSalarySetups.filter(s => s.profile_id === summary.profile_id)
             let salarySetup = null
@@ -1106,196 +1312,13 @@ export class SalaryService {
                 continue
             }
 
-            const officeSettingsData = await SmartCache.getOfficeSettingsCached()
-            const multiplier = officeSettingsData?.absent_deduction_multiplier ?? 1
-
-            const basic = Number(salarySetup.basic_salary) || 0
-            const hra = Number(salarySetup.hra) || 0
-            const da = Number(salarySetup.da) || 0
-            const ta = Number(salarySetup.ta) || 0
-            const special = Number(salarySetup.special_allowance) || 0
-            const incentiveAmt = Number(salarySetup.incentive) || 0
-            const otherDeductions = Number(salarySetup.other_deductions) || 0
-
-            const grossSalary = basic + hra + da + ta + special + incentiveAmt
-            const totalWorkingDays = summary.total_working_days || 1
-            const absentDays = summary.total_absent_days || 0
-            const halfDays = summary.total_half_days || 0
-
-            const summaryBD = summary.salary_breakdown as Record<string, any> | null
-            const extraDays = summaryBD?.extra_days || 0
-
-            // Pro-rate absence deduction
-            const perDayRate = grossSalary / totalWorkingDays
-            const extraDayPayment = extraDays * perDayRate
-            const absentDeductionVal = absentDays * multiplier * perDayRate
-            const halfDayDeductionVal = halfDays * 0.5 * perDayRate
-            const leaveDeductionVal = 0
-            const absenceDeduction = absentDeductionVal + halfDayDeductionVal
-
-            const netSalary = grossSalary + extraDayPayment - absenceDeduction - otherDeductions
-
-            const lastDay = new Date(summary.year, summary.month, 0).getDate()
-            const endDate = `${summary.year}-${String(summary.month).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`
-
-            // Reset any wrongly adjusted advances for this employee:
-            // 1. Advances adjusted in a month prior to their actual date.
-            // 2. Advances adjusted in this month but their date is in the future.
-            await db.update(employeeAdvances).set({
-                status: 'pending',
-                adjusted_in_month: null,
-                adjusted_in_year: null,
-            }).where(and(
-                eq(employeeAdvances.profile_id, summary.profile_id),
-                eq(employeeAdvances.status, 'adjusted'),
-                or(
-                    sql`(${employeeAdvances.date}::date > (${employeeAdvances.adjusted_in_year}::text || '-' || LPAD(${employeeAdvances.adjusted_in_month}::text, 2, '0') || '-01')::date + INTERVAL '1 month' - INTERVAL '1 day')`,
-                    gt(employeeAdvances.date, endDate)
-                )
-            ))
-
-            // Fetch pending and adjusted advances list
-            const advancesList = await db.select({
-                amount: employeeAdvances.amount,
-                particulars: employeeAdvances.particulars,
-            }).from(employeeAdvances).where(and(
-                eq(employeeAdvances.profile_id, summary.profile_id),
-                or(
-                    and(
-                        eq(employeeAdvances.status, 'pending'),
-                        lte(employeeAdvances.date, endDate)
-                    ),
-                    and(
-                        eq(employeeAdvances.status, 'adjusted'),
-                        eq(employeeAdvances.adjusted_in_month, summary.month),
-                        eq(employeeAdvances.adjusted_in_year, summary.year)
-                    )
-                )
-            ))
-
-            let carryForwardRecovery = 0
-            let regularAdvanceRecovery = 0
-            for (const adv of advancesList) {
-                const amt = Number(adv.amount) || 0
-                if (adv.particulars?.startsWith('Salary deficit carry-forward from')) {
-                    carryForwardRecovery += amt
-                } else {
-                    regularAdvanceRecovery += amt
-                }
-            }
-            const advanceTotal = carryForwardRecovery + regularAdvanceRecovery
-
-            const rawTakeHome = netSalary - advanceTotal
-
-            // Handle negative take-home: carry forward deficit as next-month advance
-            const isNegative = rawTakeHome < 0
-            const carryForwardAmount = isNegative ? Math.abs(rawTakeHome) : 0
-            const actualTakeHome = isNegative ? 0 : rawTakeHome
-
-            const salaryBreakdown = {
-                basic_salary: basic,
-                hra,
-                da,
-                ta,
-                special_allowance: special,
-                incentive: incentiveAmt,
-                gross_salary: grossSalary,
-                total_working_days: totalWorkingDays,
-                absent_days: absentDays,
-                half_days: halfDays,
-                extra_days: extraDays,
-                extra_day_payment: Number(extraDayPayment.toFixed(2)),
-                absent_deduction_multiplier: multiplier,
-                per_day_rate: Number(perDayRate.toFixed(2)),
-                absence_deduction: Number(absenceDeduction.toFixed(2)),
-                absent_deduction: Number(absentDeductionVal.toFixed(2)),
-                half_day_deduction: Number(halfDayDeductionVal.toFixed(2)),
-                leave_deduction: Number(leaveDeductionVal.toFixed(2)),
-                other_deductions: otherDeductions,
-                net_salary: Number(netSalary.toFixed(2)),
-                advance_recovery: Number(regularAdvanceRecovery.toFixed(2)),
-                carry_forward_recovery: Number(carryForwardRecovery.toFixed(2)),
-                total_advance_recovery: Number(advanceTotal.toFixed(2)),
-                take_home: Number(actualTakeHome.toFixed(2)),
-                carry_forward: Number(carryForwardAmount.toFixed(2)),
-            }
-
-            // Update summary with payslip data
-            const [updated] = await db.update(monthlyAttendanceSummary).set({
-                status: 'payslip_generated',
-                gross_salary: grossSalary.toFixed(2),
-                absence_deduction: absenceDeduction.toFixed(2),
-                net_salary: netSalary.toFixed(2),
-                advance_recovery: advanceTotal.toFixed(2),
-                take_home: actualTakeHome.toFixed(2),
-                salary_breakdown: salaryBreakdown,
-                updated_at: new Date(),
-            }).where(eq(monthlyAttendanceSummary.id, summary.id)).returning()
-
-            // Update advances status
-            if (advanceTotal > 0) {
-                const lastDay = new Date(summary.year, summary.month, 0).getDate()
-                const endDate = `${summary.year}-${String(summary.month).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`
-
-                await db.update(employeeAdvances).set({
-                    status: 'adjusted',
-                    adjusted_in_month: summary.month,
-                    adjusted_in_year: summary.year,
-                }).where(and(
-                    eq(employeeAdvances.profile_id, summary.profile_id),
-                    or(
-                        and(
-                            eq(employeeAdvances.status, 'pending'),
-                            lte(employeeAdvances.date, endDate)
-                        ),
-                        and(
-                            eq(employeeAdvances.status, 'adjusted'),
-                            eq(employeeAdvances.adjusted_in_month, summary.month),
-                            eq(employeeAdvances.adjusted_in_year, summary.year)
-                        )
-                    )
-                ))
-            } else {
-                await db.update(employeeAdvances).set({
-                    status: 'pending',
-                    adjusted_in_month: null,
-                    adjusted_in_year: null,
-                }).where(and(
-                    eq(employeeAdvances.profile_id, summary.profile_id),
-                    eq(employeeAdvances.status, 'adjusted'),
-                    eq(employeeAdvances.adjusted_in_month, summary.month),
-                    eq(employeeAdvances.adjusted_in_year, summary.year)
-                ))
-            }
-
-            // If negative take-home, create a pending advance for the carry-forward amount
-            if (isNegative && carryForwardAmount > 0) {
-                // Determine the date for the advance (1st of next month)
-                let nextMonth = summary.month + 1
-                let nextYear = summary.year
-                if (nextMonth > 12) {
-                    nextMonth = 1
-                    nextYear += 1
-                }
-                const advanceDate = `${nextYear}-${String(nextMonth).padStart(2, '0')}-01`
-
-                const carryForwardParticulars = `Salary deficit carry-forward from ${MONTH_NAMES[summary.month - 1]} ${summary.year} payslip`
-
-                // Delete any existing carry-forward advance for this month/year first to prevent duplicate carry-forward
-                await db.delete(employeeAdvances).where(and(
-                    eq(employeeAdvances.profile_id, summary.profile_id),
-                    eq(employeeAdvances.particulars, carryForwardParticulars)
-                ))
-
-                await db.insert(employeeAdvances).values({
-                    profile_id: summary.profile_id,
-                    date: advanceDate,
-                    amount: carryForwardAmount.toFixed(2),
-                    particulars: carryForwardParticulars,
-                    status: 'pending',
-                    created_by: summary.profile_id, // system-generated
-                })
-            }
+            const updated = await this.applyPayslipCalculation({
+                summary,
+                salarySetup,
+                resetPaymentFields: false,
+                cascade: true,
+                client: db,
+            })
 
             results.push(updated)
         }
