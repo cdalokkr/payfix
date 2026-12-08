@@ -1,6 +1,6 @@
 "use client"
 
-import { ColumnDef, Row } from "@tanstack/react-table"
+import { type DataTableColumnDef, type DataTableRow } from "@/components/ui/data-table"
 import { Checkbox } from "@/components/ui/checkbox"
 import { DataTableColumnHeader } from "@/components/ui/data-table-column-header"
 import { Button } from "@/components/ui/button"
@@ -20,7 +20,7 @@ type ClientRow = any
 
 interface ColumnActionsProps {
     client: ClientRow
-    row: Row<ClientRow>
+    row: DataTableRow<ClientRow>
     onEdit: (client: ClientRow) => void
     onDelete: (client: ClientRow) => void
     onToggleStatus: (client: ClientRow) => void
@@ -91,7 +91,7 @@ export function createClientsColumns(
     onToggleStatus: (client: ClientRow) => void,
     updatedCells: Record<string, string[]> = {},
     showActions: boolean = true
-): ColumnDef<ClientRow>[] {
+): DataTableColumnDef<ClientRow>[] {
     const isUpdated = (clientId: string, fields: string[]) => {
         const clientUpdates = updatedCells[clientId] || []
         return fields.some(field => clientUpdates.includes(field))
@@ -121,7 +121,7 @@ export function createClientsColumns(
         return "data-[state=checked]:border-primary"
     }
 
-    const cols: ColumnDef<ClientRow>[] = []
+    const cols: DataTableColumnDef<ClientRow>[] = []
 
     // 1. Selection column
     if (showActions) {

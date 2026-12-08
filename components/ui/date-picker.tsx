@@ -38,10 +38,10 @@ export function DatePicker({
 }: DatePickerProps) {
   const [open, setOpen] = React.useState(false)
   const effectiveMinDate = minDate || fromDate
+  const effectiveMaxDate = maxDate || toDate
   const now = new Date()
   const startYear = effectiveMinDate ? effectiveMinDate.getFullYear() : now.getFullYear() - 5
-  const endYear = (maxDate || toDate)?.getFullYear() || (now.getFullYear() + yearsAhead)
-  const effectiveToDate = toDate || maxDate || new Date(endYear, 11, 31)
+  const endYear = effectiveMaxDate?.getFullYear() || (now.getFullYear() + yearsAhead)
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -66,14 +66,20 @@ export function DatePicker({
           mode="single"
           selected={date}
           defaultMonth={date || effectiveMinDate || new Date()}
-          fromDate={effectiveMinDate}
-          toDate={effectiveToDate}
-          startMonth={new Date(startYear, 0, 1)}
-          endMonth={new Date(endYear, 11, 31)}
-          disabled={effectiveMinDate ? (d) => {
-            const minBoundary = new Date(effectiveMinDate);
-            minBoundary.setHours(0, 0, 0, 0);
-            return d < minBoundary;
+          startMonth={effectiveMinDate ?? new Date(startYear, 0, 1)}
+          endMonth={effectiveMaxDate ?? new Date(endYear, 11, 31)}
+          disabled={(effectiveMinDate || effectiveMaxDate) ? (d) => {
+            if (effectiveMinDate) {
+              const minBoundary = new Date(effectiveMinDate);
+              minBoundary.setHours(0, 0, 0, 0);
+              if (d < minBoundary) return true;
+            }
+            if (effectiveMaxDate) {
+              const maxBoundary = new Date(effectiveMaxDate);
+              maxBoundary.setHours(23, 59, 59, 999);
+              if (d > maxBoundary) return true;
+            }
+            return false;
           } : undefined}
           captionLayout="dropdown"
           onSelect={(d) => {
@@ -82,7 +88,7 @@ export function DatePicker({
               setOpen(false)
             }
           }}
-          initialFocus
+          autoFocus
         />
       </PopoverContent>
     </Popover>

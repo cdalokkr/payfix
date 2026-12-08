@@ -876,15 +876,15 @@ export function ReportsTab({ role = 'admin' }: ReportsTabProps) {
                                                 <PopoverContent className="w-auto p-0 rounded-xl" align="start">
                                                     <div className="p-2 space-y-2">
                                                         <Calendar
-                                                            initialFocus
+                                                            autoFocus
                                                             mode="range"
                                                             defaultMonth={dateRange?.from}
                                                             selected={dateRange}
                                                             onSelect={setDateRange}
                                                             numberOfMonths={1}
                                                             captionLayout="dropdown"
-                                                            fromYear={1960}
-                                                            toYear={2030}
+                                                            startMonth={new Date(1960, 0)}
+                                                            endMonth={new Date(2030, 11)}
                                                             className="rounded-xl border border-muted/20"
                                                         />
                                                         <div className="flex gap-2 pt-2 border-t border-muted/20">

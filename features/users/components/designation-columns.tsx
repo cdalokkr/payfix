@@ -1,6 +1,6 @@
 "use client"
 
-import { ColumnDef, Row } from "@tanstack/react-table"
+import { type DataTableColumnDef, type DataTableRow } from "@/components/ui/data-table"
 import { Checkbox } from "@/components/ui/checkbox"
 import { DataTableColumnHeader } from "@/components/ui/data-table-column-header"
 import { EditButton, DeleteButton } from "@/components/ui/action-button"
@@ -9,7 +9,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/comp
 
 interface ColumnActionsProps {
     designation: Designation
-    row: Row<Designation>
+    row: DataTableRow<Designation>
     onEdit: (designation: Designation) => void
     onDelete: (designation: Designation) => void
 }
@@ -65,7 +65,7 @@ export function createDesignationColumns(
     onDelete: (designation: Designation) => void,
     editingId?: string | null,
     deletingId?: string | null
-): ColumnDef<Designation>[] {
+): DataTableColumnDef<Designation>[] {
     // Helper to determine checkbox color class
     const getCheckboxColorClass = (rowId?: string) => {
         if (rowId && rowId === editingId) {

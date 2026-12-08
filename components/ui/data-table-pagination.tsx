@@ -6,7 +6,8 @@ import {
     ChevronsLeft as DoubleArrowLeftIcon,
     ChevronsRight as DoubleArrowRightIcon,
 } from "lucide-react"
-import { Table } from "@tanstack/react-table"
+import { RowData } from "@tanstack/react-table"
+import { DataTableType } from "@/components/ui/data-table"
 
 import { Button } from "@/components/ui/button"
 import {
@@ -17,14 +18,14 @@ import {
     SelectValue,
 } from "@/components/ui/select"
 
-interface DataTablePaginationProps<TData> {
-    table: Table<TData>
+interface DataTablePaginationProps<TData extends RowData> {
+    table: DataTableType<TData>
 }
 
-export function DataTablePagination<TData>({
+export function DataTablePagination<TData extends RowData>({
     table,
 }: DataTablePaginationProps<TData>) {
-    const { pageIndex, pageSize } = table.getState().pagination
+    const { pageIndex, pageSize } = table.state.pagination
     const totalRows = table.getFilteredRowModel().rows.length
     const pageCount = table.getPageCount()
     const startRow = totalRows === 0 ? 0 : pageIndex * pageSize + 1

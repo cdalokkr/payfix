@@ -1,6 +1,7 @@
 "use client"
 
-import { Table } from "@tanstack/react-table"
+import { type RowData } from "@tanstack/react-table"
+import { type DataTableType } from "@/components/ui/data-table"
 import { Input } from "@/components/ui/input"
 import { DataTableViewOptions } from "@/components/ui/data-table-view-options"
 import {
@@ -13,8 +14,8 @@ import {
 import { Button } from "@/components/ui/button"
 import { Plus, X } from "lucide-react"
 
-interface DesignationTableToolbarProps<TData> {
-    table: Table<TData>
+interface DesignationTableToolbarProps<TData extends RowData> {
+    table: DataTableType<TData>
     onCreateDesignation: () => void
     isLoading?: boolean
     searchTerm: string
@@ -23,7 +24,7 @@ interface DesignationTableToolbarProps<TData> {
     onRoleFilterChange: (value: string) => void
 }
 
-export function DesignationTableToolbar<TData>({
+export function DesignationTableToolbar<TData extends RowData>({
     table,
     onCreateDesignation,
     isLoading = false,

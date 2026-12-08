@@ -5,7 +5,7 @@ import { trpc } from '@/lib/trpc/client'
 import { Profile } from '@/types'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { DashboardPageLayout } from '@/components/dashboard/dashboard-page-layout'
-import { DataTable } from '@/components/ui/data-table'
+import { DataTable, type DataTableType } from '@/components/ui/data-table'
 import { createUsersColumns } from './users-columns'
 import { UsersTableToolbar } from './users-table-toolbar'
 import { ModernAddUserForm } from './ModernAddUserForm'
@@ -13,7 +13,6 @@ import { BulkUserImportDialog } from './BulkUserImportDialog'
 import { UserOperationModalState } from './user-operation-modal-overlay'
 import type { AppRouter } from '@/lib/trpc/routers'
 import { inferRouterOutputs } from '@trpc/server'
-import { Table as TanstackTable } from '@tanstack/react-table'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import {
@@ -136,7 +135,7 @@ export default function UserManagement({ initialData, tenantScope }: UserManagem
     setRowSelection({}) // Clear selection when switching tabs
   }, [])
 
-  const renderLiveToolbar = useCallback((table: TanstackTable<Profile>) => (
+  const renderLiveToolbar = useCallback((table: DataTableType<Profile>) => (
     <UsersTableToolbar
       table={table}
       onCreateUser={handleCreateUser}
@@ -149,7 +148,7 @@ export default function UserManagement({ initialData, tenantScope }: UserManagem
     />
   ), [handleCreateUser, isLoading, searchTerm, roleFilter])
 
-  const renderDeletedToolbar = useCallback((table: TanstackTable<Profile>) => (
+  const renderDeletedToolbar = useCallback((table: DataTableType<Profile>) => (
     <UsersTableToolbar
       table={table}
       isLoading={isLoading}

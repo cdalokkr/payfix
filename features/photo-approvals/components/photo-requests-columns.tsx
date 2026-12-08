@@ -1,6 +1,6 @@
 "use client"
 
-import { ColumnDef } from "@tanstack/react-table"
+import { type DataTableColumnDef } from "@/components/ui/data-table"
 import { Badge } from "@/components/ui/badge"
 import { DataTableColumnHeader } from "@/components/ui/data-table-column-header"
 import { formatDistanceToNow } from "date-fns"
@@ -37,7 +37,7 @@ export interface PhotoRequest {
 
 export function createPhotoRequestColumns(
     onReview: (request: PhotoRequest) => void
-): ColumnDef<PhotoRequest>[] {
+): DataTableColumnDef<PhotoRequest>[] {
     return [
         {
             accessorKey: "profile.full_name",

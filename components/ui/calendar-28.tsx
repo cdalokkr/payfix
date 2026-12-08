@@ -294,8 +294,8 @@ export function Calendar28({
               mode="single"
               selected={date}
               captionLayout="dropdown"
-              fromYear={1900}
-              toYear={new Date().getFullYear()}
+              startMonth={new Date(1900, 0)}
+              endMonth={new Date(new Date().getFullYear(), 11)}
               month={month}
               onMonthChange={setMonth}
               onSelect={handleDateSelect}

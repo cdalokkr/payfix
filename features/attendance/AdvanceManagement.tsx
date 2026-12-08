@@ -32,9 +32,8 @@ import {
     CheckCircle as CheckCircleIcon,
     WalletCards,
 } from "lucide-react"
-import { DataTable } from "@/components/ui/data-table"
+import { DataTable, type DataTableColumnDef } from "@/components/ui/data-table"
 import { DataTableColumnHeader } from "@/components/ui/data-table-column-header"
-import { ColumnDef } from "@tanstack/react-table"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import CreateUserButton from "@/components/ui/create-user-button"
 import { CancelButton, EditButton, DeleteButton } from "@/components/ui/action-button"
@@ -335,7 +334,7 @@ export function AdvanceManagement() {
     }, [advances])
 
     // ── Table Columns ────────────────────────────────────────────────
-    const columns = useMemo<ColumnDef<any>[]>(() => [
+    const columns = useMemo<DataTableColumnDef<any>[]>(() => [
         {
             accessorKey: "profile.full_name",
             header: ({ column }) => (

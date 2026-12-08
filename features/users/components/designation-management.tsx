@@ -4,12 +4,11 @@ import { useState, useMemo, useCallback, useEffect, useRef } from 'react'
 import { trpc } from '@/lib/trpc/client'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { DashboardPageLayout } from '@/components/dashboard/dashboard-page-layout'
-import { DataTable } from '@/components/ui/data-table'
+import { DataTable, type RowSelectionState } from '@/components/ui/data-table'
 import { Designation } from '@/types'
 import { createDesignationColumns } from './designation-columns'
 import { DesignationTableToolbar } from './designation-table-toolbar'
 import { ModernAddDesignationForm } from './modern-add-designation-form'
-import { RowSelectionState } from '@tanstack/react-table'
 import { Briefcase } from 'lucide-react'
 import { CardShell } from '@/features/attendance/CardShell'
 
@@ -147,7 +146,7 @@ export default function DesignationManagement({ initialData, embedded = false }:
                             setEditingDesignation(null)
                             // Unselect row on close
                             setRowSelection(prev => {
-                                const newSelection = { ...prev } as Record<string, boolean>
+                                const newSelection = { ...prev }
                                 delete newSelection[editingDesignation.id]
                                 return newSelection
                             })
@@ -172,7 +171,7 @@ export default function DesignationManagement({ initialData, embedded = false }:
                                 // Unselect row
                                 setRowSelection(prev => {
                                     if (!isMounted.current) return prev
-                                    const newSelection = { ...prev } as Record<string, boolean>
+                                    const newSelection = { ...prev }
                                     delete newSelection[editingDesignation.id]
                                     return newSelection
                                 })
@@ -193,7 +192,7 @@ export default function DesignationManagement({ initialData, embedded = false }:
                             setDeletingDesignation(null)
                             // Unselect row on close
                             setRowSelection(prev => {
-                                const newSelection = { ...prev } as Record<string, boolean>
+                                const newSelection = { ...prev }
                                 delete newSelection[deletingDesignation.id]
                                 return newSelection
                             })
@@ -206,7 +205,7 @@ export default function DesignationManagement({ initialData, embedded = false }:
                         handleRefresh()
                         // Unselect row on success immediately for delete
                         setRowSelection(prev => {
-                            const newSelection = { ...prev } as Record<string, boolean>
+                            const newSelection = { ...prev }
                             delete newSelection[deletingDesignation.id]
                             return newSelection
                         })

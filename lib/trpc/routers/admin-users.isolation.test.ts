@@ -14,6 +14,20 @@ jest.mock('@/lib/auth/supabase-admin', () => ({
   }),
 }))
 
+jest.mock('@/lib/db/master-connection', () => ({
+  masterDb: {
+    select: jest.fn(() => ({
+      from: jest.fn(() => ({
+        leftJoin: jest.fn(() => ({
+          where: jest.fn(() => ({
+            limit: jest.fn(async () => []),
+          })),
+        })),
+      })),
+    })),
+  },
+}))
+
 import { createCallerFactory } from '../server'
 import { adminUsersRouter } from './admin-users'
 

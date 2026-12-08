@@ -1,6 +1,7 @@
 "use client"
 
-import { Table } from "@tanstack/react-table"
+import { type RowData } from "@tanstack/react-table"
+import { type DataTableType } from "@/components/ui/data-table"
 import { Input } from "@/components/ui/input"
 import { DataTableViewOptions } from "@/components/ui/data-table-view-options"
 import {
@@ -14,8 +15,8 @@ import { Button } from "@/components/ui/button"
 import { X, FileUp } from "lucide-react"
 import CreateUserButton from "@/components/ui/create-user-button"
 
-interface UsersTableToolbarProps<TData> {
-    table: Table<TData>
+interface UsersTableToolbarProps<TData extends RowData> {
+    table: DataTableType<TData>
     onCreateUser?: () => void
     onBulkImport?: () => void
     isLoading?: boolean
@@ -25,7 +26,7 @@ interface UsersTableToolbarProps<TData> {
     onRoleFilterChange: (value: string) => void
 }
 
-export function UsersTableToolbar<TData>({
+export function UsersTableToolbar<TData extends RowData>({
     table,
     onCreateUser,
     onBulkImport,

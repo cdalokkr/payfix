@@ -965,7 +965,7 @@ export function AnalyticsTab({ role = 'admin', defaultModule }: AnalyticsTabProp
                 </PopoverTrigger>
                 <PopoverContent className="w-auto p-2" align="start">
                   <Calendar
-                    initialFocus
+                    autoFocus
                     mode="range"
                     defaultMonth={dateRange?.from}
                     selected={dateRange}

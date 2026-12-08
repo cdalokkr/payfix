@@ -16,7 +16,7 @@ import { cn } from "@/lib/utils"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Calendar } from "@/components/ui/calendar"
-import { DataTable } from "@/components/ui/data-table"
+import { DataTable, type DataTableColumnDef } from "@/components/ui/data-table"
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion"
 import { Card, CardHeader, CardTitle, CardContent, CardDescription } from "@/components/ui/card"
 import { useForm } from "react-hook-form"
@@ -24,7 +24,6 @@ import { zodResolver } from "@hookform/resolvers/zod"
 import * as z from "zod"
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { ColumnDef } from "@tanstack/react-table"
 import { OfficeLeavePolicyFields } from "./OfficeLeavePolicyFields"
 
 const closureSchema = z.object({
@@ -189,7 +188,7 @@ export function AdminOfficeSettings() {
         { label: 'Saturday', short: 'Sat', value: 6 },
     ]
 
-    const closureColumns: ColumnDef<any>[] = [
+    const closureColumns: DataTableColumnDef<any>[] = [
         {
             accessorKey: "date",
             header: "Date",
@@ -483,8 +482,8 @@ export function AdminOfficeSettings() {
                                                                 <Calendar
                                                                     mode="single"
                                                                     captionLayout="dropdown"
-                                                                    fromYear={new Date().getFullYear()}
-                                                                    toYear={new Date().getFullYear() + 5}
+                                                                    startMonth={new Date(new Date().getFullYear(), 0)}
+                                                                    endMonth={new Date(new Date().getFullYear() + 5, 11)}
                                                                     selected={field.value}
                                                                     onSelect={(date) => {
                                                                         field.onChange(date)
@@ -494,7 +493,7 @@ export function AdminOfficeSettings() {
                                                                         const formatted = format(date, 'yyyy-MM-dd')
                                                                         return closures?.some(c => c.date === formatted) || date < new Date(new Date().setHours(0, 0, 0, 0))
                                                                     }}
-                                                                    initialFocus
+                                                                    autoFocus
                                                                 />
                                                             </PopoverContent>
                                                         </Popover>

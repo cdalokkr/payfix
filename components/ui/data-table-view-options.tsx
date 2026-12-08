@@ -2,7 +2,8 @@
 
 import { DropdownMenuTrigger } from "@radix-ui/react-dropdown-menu"
 import { SlidersHorizontal as MixerHorizontalIcon } from "lucide-react"
-import { Table } from "@tanstack/react-table"
+import { RowData } from "@tanstack/react-table"
+import { DataTableType } from "@/components/ui/data-table"
 
 import { Button } from "@/components/ui/button"
 import {
@@ -13,11 +14,11 @@ import {
     DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu"
 
-interface DataTableViewOptionsProps<TData> {
-    table: Table<TData>
+interface DataTableViewOptionsProps<TData extends RowData> {
+    table: DataTableType<TData>
 }
 
-export function DataTableViewOptions<TData>({
+export function DataTableViewOptions<TData extends RowData>({
     table,
 }: DataTableViewOptionsProps<TData>) {
     return (

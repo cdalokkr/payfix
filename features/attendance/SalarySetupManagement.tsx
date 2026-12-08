@@ -1281,10 +1281,10 @@ export function SalarySetupManagement() {
                                                                                             }
                                                                                         }}
                                                                                         defaultMonth={selectedDate}
-                                                                                        initialFocus
+                                                                                        autoFocus
                                                                                         captionLayout="dropdown"
-                                                                                        fromYear={2000}
-                                                                                        toYear={2100}
+                                                                                        startMonth={new Date(2000, 0)}
+                                                                                        endMonth={new Date(2100, 11)}
                                                                                         className="bg-transparent"
                                                                                     />
                                                                                 </div>

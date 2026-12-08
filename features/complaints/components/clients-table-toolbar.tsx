@@ -1,20 +1,21 @@
 "use client"
 
-import { Table } from "@tanstack/react-table"
+import { type RowData } from "@tanstack/react-table"
+import { type DataTableType } from "@/components/ui/data-table"
 import { Input } from "@/components/ui/input"
 import { DataTableViewOptions } from "@/components/ui/data-table-view-options"
 import { Button } from "@/components/ui/button"
 import { X, Plus } from "lucide-react"
 
-interface ClientsTableToolbarProps<TData> {
-    table: Table<TData>
+interface ClientsTableToolbarProps<TData extends RowData> {
+    table: DataTableType<TData>
     onCreateClient?: () => void
     isLoading?: boolean
     searchTerm: string
     onSearchChange: (value: string) => void
 }
 
-export function ClientsTableToolbar<TData>({
+export function ClientsTableToolbar<TData extends RowData>({
     table,
     onCreateClient,
     isLoading = false,

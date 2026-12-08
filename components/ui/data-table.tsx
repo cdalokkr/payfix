@@ -2,20 +2,38 @@
 
 import * as React from "react"
 import {
+    Column,
     ColumnDef,
     ColumnFiltersState,
-    SortingState,
-    VisibilityState,
-    PaginationState,
+    ColumnVisibilityState,
     OnChangeFn,
-    flexRender,
-    getCoreRowModel,
-    getFilteredRowModel,
-    getPaginationRowModel,
-    getSortedRowModel,
-    useReactTable,
+    PaginationState,
+    ReactTable,
+    Row,
+    RowData,
     RowSelectionState,
-    Table as TableType,
+    SortingState,
+    columnFilteringFeature,
+    columnSizingFeature,
+    columnVisibilityFeature,
+    createFilteredRowModel,
+    createPaginatedRowModel,
+    createSortedRowModel,
+    filterFn_arrIncludesSome,
+    filterFn_equals,
+    filterFn_equalsString,
+    filterFn_includesString,
+    flexRender,
+    globalFilteringFeature,
+    rowPaginationFeature,
+    rowSelectionFeature,
+    rowSortingFeature,
+    sortFn_alphanumeric,
+    sortFn_basic,
+    sortFn_datetime,
+    sortFn_text,
+    tableFeatures,
+    useTable,
 } from "@tanstack/react-table"
 
 import {
@@ -31,10 +49,43 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { FileX } from "lucide-react"
 import { cn } from "@/lib/utils"
 
-interface DataTableProps<TData, TValue> {
-    columns: ColumnDef<TData, TValue>[]
+export const dataTableFeatures = tableFeatures({
+    columnVisibilityFeature,
+    columnFilteringFeature,
+    globalFilteringFeature,
+    rowSortingFeature,
+    rowPaginationFeature,
+    rowSelectionFeature,
+    columnSizingFeature,
+    filteredRowModel: createFilteredRowModel(),
+    sortedRowModel: createSortedRowModel(),
+    paginatedRowModel: createPaginatedRowModel(),
+    filterFns: {
+        includesString: filterFn_includesString,
+        equalsString: filterFn_equalsString,
+        equals: filterFn_equals,
+        arrIncludesSome: filterFn_arrIncludesSome,
+    },
+    sortFns: {
+        alphanumeric: sortFn_alphanumeric,
+        text: sortFn_text,
+        datetime: sortFn_datetime,
+        basic: sortFn_basic,
+    },
+    tableMeta: {} as Record<string, any>,
+})
+
+export type DataTableFeatures = typeof dataTableFeatures
+export type DataTableType<TData extends RowData> = ReactTable<DataTableFeatures, TData>
+export type DataTableColumnDef<TData extends RowData, TValue = unknown> = ColumnDef<DataTableFeatures, TData, TValue>
+export type DataTableColumn<TData extends RowData, TValue = unknown> = Column<DataTableFeatures, TData, TValue>
+export type DataTableRow<TData extends RowData> = Row<DataTableFeatures, TData>
+export type { RowSelectionState }
+
+interface DataTableProps<TData extends RowData> {
+    columns: DataTableColumnDef<TData>[]
     data: TData[]
-    toolbar?: (table: TableType<TData>) => React.ReactNode
+    toolbar?: (table: DataTableType<TData>) => React.ReactNode
     isLoading?: boolean
     recentlyUpdatedId?: string | null
     rowSelection?: RowSelectionState
@@ -49,7 +100,7 @@ interface DataTableProps<TData, TValue> {
     className?: string
 }
 
-export function DataTable<TData, TValue>({
+export function DataTable<TData extends RowData>({
     columns,
     data,
     toolbar,
@@ -65,13 +116,13 @@ export function DataTable<TData, TValue>({
     getRowId,
     getRowClassName,
     className,
-}: DataTableProps<TData, TValue>) {
+}: DataTableProps<TData>) {
     const [internalRowSelection, setInternalRowSelection] = React.useState<RowSelectionState>({})
 
     const rowSelection = externalRowSelection ?? internalRowSelection
     const setRowSelection = externalOnRowSelectionChange ?? setInternalRowSelection
 
-    const [columnVisibility, setColumnVisibility] = React.useState<VisibilityState>({})
+    const [columnVisibility, setColumnVisibility] = React.useState<ColumnVisibilityState>({})
     const [columnFilters, setColumnFilters] = React.useState<ColumnFiltersState>([])
     const [sorting, setSorting] = React.useState<SortingState>([])
     const [pagination, setPagination] = React.useState<PaginationState>({
@@ -111,9 +162,8 @@ export function DataTable<TData, TValue>({
         }
     }, [hidePagination])
 
-    // TanStack Table's instance API is intentionally mutable and is not React Compiler-memoizable.
-    // eslint-disable-next-line react-hooks/incompatible-library
-    const table = useReactTable({
+    const table = useTable({
+        features: dataTableFeatures,
         data,
         columns,
         state: {
@@ -130,10 +180,6 @@ export function DataTable<TData, TValue>({
         onSortingChange: setSorting,
         onColumnFiltersChange: setColumnFilters,
         onColumnVisibilityChange: setColumnVisibility,
-        getCoreRowModel: getCoreRowModel(),
-        getFilteredRowModel: getFilteredRowModel(),
-        getPaginationRowModel: getPaginationRowModel(),
-        getSortedRowModel: getSortedRowModel(),
         getRowId: getRowId || ((row) => (row as { id: string }).id),
         meta,
     })
@@ -201,8 +247,7 @@ export function DataTable<TData, TValue>({
                                     key={row.id}
                                     data-state={row.getIsSelected() && "selected"}
                                     className={cn(
-                                        // @ts-expect-error - accessing id from original data which might not exist on TData
-                                        row.original?.id === recentlyUpdatedId ? "animate-fade-green" : "",
+                                        (row.original as { id?: string })?.id === recentlyUpdatedId ? "animate-fade-green" : "",
                                         getRowClassName?.(row)
                                     )}
                                 >
@@ -269,8 +314,7 @@ export function DataTable<TData, TValue>({
                                 className={cn(
                                     "p-4 border rounded-xl space-y-3 shadow-xs transition-all duration-200 border-border/60 premium-glass-card",
                                     row.getIsSelected() && "border-primary bg-primary/5",
-                                    // @ts-expect-error
-                                    row.original?.id === recentlyUpdatedId ? "animate-fade-green" : "",
+                                    (row.original as { id?: string })?.id === recentlyUpdatedId ? "animate-fade-green" : "",
                                     getRowClassName?.(row)
                                 )}
                             >

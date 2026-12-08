@@ -22,10 +22,9 @@ import { Button } from "@/components/ui/button"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Card, CardContent } from "@/components/ui/card"
 import { CompactMetricCard } from "@/components/dashboard/compact-metric-card"
-import { DataTable } from "@/components/ui/data-table"
+import { DataTable, type DataTableColumnDef } from "@/components/ui/data-table"
 import { DataTableColumnHeader } from "@/components/ui/data-table-column-header"
 import { CardShell } from "./CardShell"
-import { ColumnDef } from "@tanstack/react-table"
 
 const containerVars = {
     hidden: { opacity: 0 },
@@ -113,7 +112,7 @@ export function EmployeeAdvancesDashboard() {
 
     const years = Array.from({ length: 5 }, (_, i) => year - 2 + i)
 
-    const columns = useMemo<ColumnDef<any>[]>(() => [
+    const columns = useMemo<DataTableColumnDef<any>[]>(() => [
         {
             accessorKey: "date",
             header: ({ column }: { column: any }) => <DataTableColumnHeader column={column} title="Date" />,
