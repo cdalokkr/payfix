@@ -88,7 +88,7 @@ function Calendar({
             : "rounded-md pl-2 pr-1 flex items-center gap-1 text-sm h-8 [&>svg]:text-muted-foreground [&>svg]:size-3.5",
           defaultClassNames.caption_label
         ),
-        table: "w-full border-collapse",
+        month_grid: "w-full border-collapse",
         weekdays: cn("flex justify-center gap-0.5", defaultClassNames.weekdays),
         weekday: cn(
           "text-muted-foreground font-normal text-[0.8rem] select-none w-[26px] h-[28px] flex items-center justify-center text-center",

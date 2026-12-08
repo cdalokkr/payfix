@@ -17,5 +17,14 @@ const customJestConfig = {
   testEnvironment: 'jest-environment-jsdom',
 }
 
-// createJestConfig is exported this way to ensure that next/jest can load the Next.js config which is async
-module.exports = createJestConfig(customJestConfig)
+// createJestConfig is exported this way to ensure that next/jest can load the Next.js config which is async.
+// Allow ESM-only packages (such as postgres v4) to be transformed by SWC in Jest under pnpm.
+const getNextJestConfig = createJestConfig(customJestConfig)
+
+module.exports = async () => {
+  const config = await getNextJestConfig()
+  config.transformIgnorePatterns = (config.transformIgnorePatterns || []).map((pattern) =>
+    pattern.replace(/\(geist\|/g, '(postgres|geist|')
+  )
+  return config
+}

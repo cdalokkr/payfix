@@ -1,8 +1,7 @@
 "use client"
 
 import { format, getDay, startOfMonth, endOfMonth, eachDayOfInterval, parseISO, isWithinInterval } from "date-fns"
-import { DataTable } from "@/components/ui/data-table"
-import { ColumnDef } from "@tanstack/react-table"
+import { DataTable, type DataTableColumnDef } from "@/components/ui/data-table"
 import { Badge } from "@/components/ui/badge"
 import { cn } from "@/lib/utils"
 import { useEffect, useMemo, useState } from "react"
@@ -256,7 +255,7 @@ export function AttendanceSummaryContent({
         setSummaryPage(0)
     }, [currentMonth])
 
-    const columns: ColumnDef<any>[] = [
+    const columns: DataTableColumnDef<any>[] = [
         {
             accessorKey: "date",
             header: "Date",

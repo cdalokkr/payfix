@@ -3,7 +3,8 @@
 /* Attendance photo previews use dynamic user-uploaded URLs. */
 /* eslint-disable @next/next/no-img-element */
 
-import { Table } from "@tanstack/react-table"
+import { type RowData } from "@tanstack/react-table"
+import { type DataTableType } from "@/components/ui/data-table"
 import { Input } from "@/components/ui/input"
 
 import {
@@ -29,8 +30,8 @@ import { DateRange } from "react-day-picker"
 import { FileSpreadsheet as IconFileTypeCsv, FileText as IconFileTypePdf } from 'lucide-react'
 import { Download, CheckCircle2 } from "lucide-react"
 
-interface AttendanceTableToolbarProps<TData> {
-    table: Table<TData>
+interface AttendanceTableToolbarProps<TData extends RowData> {
+    table: DataTableType<TData>
     isLoading?: boolean
     employeeFilter: string
     onEmployeeFilterChange: (value: string) => void
@@ -70,7 +71,7 @@ interface AttendanceTableToolbarProps<TData> {
     isDownloading?: boolean
 }
 
-export function AttendanceTableToolbar<TData>({
+export function AttendanceTableToolbar<TData extends RowData>({
     table,
     isLoading = false,
     employeeFilter,
@@ -301,15 +302,15 @@ export function AttendanceTableToolbar<TData>({
                                     </Button>
                                 </div>
                                 <Calendar
-                                    initialFocus
+                                    autoFocus
                                     mode="range"
                                     defaultMonth={dateFilter?.from}
                                     selected={dateFilter}
                                     onSelect={onDateFilterChange}
                                     numberOfMonths={1}
                                     captionLayout="dropdown"
-                                    fromYear={2020}
-                                    toYear={2030}
+                                    startMonth={new Date(2020, 0)}
+                                    endMonth={new Date(2030, 11)}
                                 />
                             </PopoverContent>
                         </Popover>

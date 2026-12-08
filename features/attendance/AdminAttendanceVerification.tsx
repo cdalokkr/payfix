@@ -13,7 +13,7 @@ import { useSharedManagementChannel } from "@/hooks/use-shared-management-channe
 import { useProfile } from "@/lib/context/profile-context"
 
 import { createAttendanceColumns, getRecordDayType } from "./attendance-columns"
-import { DataTable } from "@/components/ui/data-table"
+import { DataTable, type RowSelectionState } from "@/components/ui/data-table"
 import { format } from "date-fns"
 import { DateRange } from "react-day-picker"
 import { generatePDF, downloadFile } from "@/lib/report-utils"
@@ -44,7 +44,7 @@ export function AdminAttendanceVerification() {
     const [isBulkUploadOpen, setIsBulkUploadOpen] = useState(false)
     const [sessionsDialogRecord, setSessionsDialogRecord] = useState<any>(null)
     const [drawerInitialTab, setDrawerInitialTab] = useState<UnifiedDrawerTab | undefined>(undefined)
-    const [rowSelection, setRowSelection] = useState<Record<string, boolean>>({})
+    const [rowSelection, setRowSelection] = useState<RowSelectionState>({})
     // Default to current date (IST) and all statuses for full logging visibility
     const [verificationFilter, setVerificationFilter] = useState('all')
     const [dayTypeFilter, setDayTypeFilter] = useState('all')

@@ -61,15 +61,15 @@ export function CalendarDateRangePicker({
                 </PopoverTrigger>
                 <PopoverContent className="w-auto p-0" align="end">
                     <Calendar
-                        initialFocus
+                        autoFocus
                         mode="range"
                         defaultMonth={date?.from}
                         selected={date}
                         onSelect={setDate}
                         numberOfMonths={1}
                         captionLayout="dropdown"
-                        fromYear={1960}
-                        toYear={2030}
+                        startMonth={new Date(1960, 0)}
+                        endMonth={new Date(2030, 11)}
                     />
                 </PopoverContent>
             </Popover>

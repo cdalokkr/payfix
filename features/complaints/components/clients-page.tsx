@@ -11,10 +11,9 @@ import { CardShell } from "@/features/attendance/CardShell"
 
 // Table imports
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { DataTable } from '@/components/ui/data-table'
+import { DataTable, type DataTableType } from '@/components/ui/data-table'
 import { createClientsColumns } from "./clients-columns"
 import { ClientsTableToolbar } from "./clients-table-toolbar"
-import { Table as TanstackTable } from '@tanstack/react-table'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import {
@@ -208,7 +207,7 @@ export default function ClientsPage() {
                   columns={columns}
                   data={clients}
                   isLoading={isLoading}
-                  toolbar={(table: TanstackTable<any>) => (
+                  toolbar={(table: DataTableType<any>) => (
                     <ClientsTableToolbar
                       table={table}
                       onCreateClient={handleCreateClient}
@@ -233,7 +232,7 @@ export default function ClientsPage() {
                   columns={inactiveColumns}
                   data={clients}
                   isLoading={isLoading}
-                  toolbar={(table: TanstackTable<any>) => (
+                  toolbar={(table: DataTableType<any>) => (
                     <ClientsTableToolbar
                       table={table}
                       isLoading={isLoading}

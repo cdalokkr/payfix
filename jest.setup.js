@@ -1,4 +1,5 @@
 import '@testing-library/jest-dom'
+import { clearImmediate, setImmediate } from 'node:timers'
 import { TextDecoder, TextEncoder } from 'node:util'
 
 if (typeof global.TextEncoder === 'undefined') {
@@ -6,6 +7,10 @@ if (typeof global.TextEncoder === 'undefined') {
 }
 if (typeof global.TextDecoder === 'undefined') {
   global.TextDecoder = TextDecoder
+}
+if (typeof global.setImmediate === 'undefined') {
+  global.setImmediate = setImmediate
+  global.clearImmediate = clearImmediate
 }
 
 jest.mock('next/cache', () => ({

@@ -1988,7 +1988,7 @@ export function PayslipGeneration({
                                                     }
                                                     setIsCalendarOpen(false)
                                                 }}
-                                                initialFocus
+                                                autoFocus
                                             />
                                         </PopoverContent>
                                     </Popover>

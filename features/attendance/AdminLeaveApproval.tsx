@@ -739,7 +739,7 @@ function LeaveTableToolbar({
                                 </Button>
                             </div>
                             <Calendar
-                                initialFocus
+                                autoFocus
                                 mode="range"
                                 defaultMonth={dateFilter?.from}
                                 selected={dateFilter}

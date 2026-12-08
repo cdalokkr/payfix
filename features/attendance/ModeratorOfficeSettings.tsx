@@ -14,8 +14,7 @@ import { CardShell } from "./CardShell"
 import { Settings, Calendar as CalendarIcon, Loader2, Check, X, Clock, Palmtree, CalendarDays } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { DataTable } from "@/components/ui/data-table"
-import { ColumnDef } from "@tanstack/react-table"
+import { DataTable, type DataTableColumnDef } from "@/components/ui/data-table"
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion"
 import { Card } from "@/components/ui/card"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -130,7 +129,7 @@ export function ModeratorOfficeSettings() {
         { label: 'Saturday', short: 'Sat', value: 6 },
     ]
 
-    const closureColumns: ColumnDef<any>[] = [
+    const closureColumns: DataTableColumnDef<any>[] = [
         {
             accessorKey: "date",
             header: "Date",

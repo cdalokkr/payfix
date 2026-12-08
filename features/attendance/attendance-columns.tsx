@@ -1,6 +1,6 @@
 "use client"
 
-import { ColumnDef } from "@tanstack/react-table"
+import { type DataTableColumnDef } from "@/components/ui/data-table"
 import { Badge } from "@/components/ui/badge"
 import { DataTableColumnHeader } from "@/components/ui/data-table-column-header"
 import { ProfileInfoCell } from "@/components/dashboard/profile-info-cell"
@@ -81,7 +81,7 @@ export function createAttendanceColumns({
     onViewSessions,
     isVerifying = false,
     scheduledHoursMap = {}
-}: AttendanceColumnsProps): ColumnDef<any>[] {
+}: AttendanceColumnsProps): DataTableColumnDef<any>[] {
     return [
         {
             id: "select",
