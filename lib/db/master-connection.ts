@@ -1,6 +1,7 @@
 import { drizzle } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
 import * as masterSchema from './master-schema';
+import { buildPostgresPoolOptions } from './postgres-options';
 import dns from 'dns';
 
 // Ensure IPv4 lookup is preferred over IPv6 (prevents getaddrinfo ENOTFOUND on dual-stack Supabase poolers)
@@ -20,18 +21,9 @@ function getMasterDb() {
         if (!connectionString) {
             throw new Error('DATABASE_URL environment variable is missing.');
         }
-        globalForMasterDb.masterClient = postgres(connectionString, {
-            prepare: false,
+        globalForMasterDb.masterClient = postgres(connectionString, buildPostgresPoolOptions({
             max: process.env.VERCEL ? 2 : 5, // Master control database queries are light and infrequent
-            idle_timeout: process.env.VERCEL ? 5 : 20,
-            connect_timeout: 10,
-            backoff: (attempt) => Math.min(attempt * 0.25, 2),
-            onnotice: (notice) => {
-                // Ignore routine "already exists, skipping" notices from DDL checks
-                if (notice.code === '42P07' || notice.code === '42701') return;
-                console.info(`[DB Notice] ${notice.message}`);
-            }
-        });
+        }));
         globalForMasterDb.masterDbInstance = drizzle(globalForMasterDb.masterClient, { schema: masterSchema });
     }
     return globalForMasterDb.masterDbInstance;
