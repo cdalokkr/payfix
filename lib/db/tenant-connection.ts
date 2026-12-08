@@ -2,6 +2,7 @@ import { drizzle } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
 import * as schema from './schema'; // Standard business schema
 import { masterDb } from './master-connection';
+import { buildPostgresPoolOptions } from './postgres-options';
 import { tenants } from './master-schema';
 import { eq, or } from 'drizzle-orm';
 import { assertTenantSchemaName } from '../tenant/schema-contract';
@@ -161,20 +162,10 @@ export function getTenantDb(
     connectionParams.statement_timeout = 15000;
     connectionParams.lock_timeout = 10000;
 
-    const client = postgres(targetDbUrl, {
-        prepare: false,
+    const client = postgres(targetDbUrl, buildPostgresPoolOptions({
         max: process.env.VERCEL ? 5 : (isCustomExternalDb ? 10 : 4), // Generous headroom for parallel queries without pool starvation
-        idle_timeout: process.env.VERCEL ? 5 : 20,
-        connect_timeout: 10,
-        backoff: (attempt) => Math.min(attempt * 0.25, 2),
-        max_lifetime: 60 * 30, // Refresh connections every 30 minutes
         connection: connectionParams,
-        onnotice: (notice) => {
-            // Ignore routine "already exists, skipping" notices from DDL checks
-            if (notice.code === '42P07' || notice.code === '42701') return;
-            console.info(`[DB Notice] ${notice.message}`);
-        }
-    });
+    }));
 
     const db = drizzle(client, { schema });
     connectionPoolCache.set(cacheKey, { client, db, lastUsed: Date.now() });

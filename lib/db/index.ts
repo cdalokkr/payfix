@@ -2,6 +2,7 @@ import { drizzle } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
 import * as schema from './schema';
 import { getTenantDb } from './tenant-connection';
+import { buildPostgresPoolOptions } from './postgres-options';
 import { tenantStorage } from '../tenant/store';
 import { resolveTrustedTenantBySchema } from '../tenant/trusted-context';
 import dns from 'dns';
@@ -22,19 +23,9 @@ function getCentralDb() {
         if (!connectionString) {
             throw new Error('DATABASE_URL environment variable is missing.');
         }
-        globalForCentralDb.centralClient = postgres(connectionString, {
-            prepare: false,
+        globalForCentralDb.centralClient = postgres(connectionString, buildPostgresPoolOptions({
             max: process.env.VERCEL ? 3 : 20,
-            idle_timeout: process.env.VERCEL ? 5 : 20,
-            connect_timeout: 10,
-            backoff: (attempt) => Math.min(attempt * 0.25, 2),
-            max_lifetime: 60 * 30, // 30 minutes
-            onnotice: (notice) => {
-                // Ignore routine "already exists, skipping" notices from DDL checks
-                if (notice.code === '42P07' || notice.code === '42701') return;
-                console.info(`[DB Notice] ${notice.message}`);
-            }
-        });
+        }));
         globalForCentralDb.centralDbInstance = drizzle(globalForCentralDb.centralClient, { schema });
     }
     return globalForCentralDb.centralDbInstance;
