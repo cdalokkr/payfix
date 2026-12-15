@@ -15,10 +15,8 @@ import {
     ArrowDownLeft,
     ArrowUpRight,
     CheckCircle2,
-    BookOpen,
+    ChevronDown,
     Wallet,
-    CreditCard,
-    HandCoins,
 } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -69,6 +67,13 @@ const formatDateLabel = (dateStr: string) => {
     const [y, m, d] = dateStr.split('-').map(Number)
     if (!y || !m || !d) return dateStr
     return format(new Date(y, m - 1, d), "dd MMM yyyy")
+}
+
+const formatShortDateLabel = (dateStr: string) => {
+    if (!dateStr) return "—"
+    const [y, m, d] = dateStr.split('-').map(Number)
+    if (!y || !m || !d) return dateStr
+    return format(new Date(y, m - 1, d), "dd MMM yy")
 }
 
 const numberToWords = (num: number): string => {
@@ -139,6 +144,8 @@ export function MobilePayslipClient({ profile }: { profile: any }) {
     const [toMonth, setToMonth] = useState<number>(currentMonthNow)
     const [toYear, setToYear] = useState<number>(currentYearNow)
     const [typeFilter, setTypeFilter] = useState<"all" | "salary" | "advance" | "payment">("all")
+    const [periodPreset, setPeriodPreset] = useState<"all" | "last_6" | "custom">("all")
+    const [expandedEntryId, setExpandedEntryId] = useState<string | null>(null)
     const [isExportingPassbook, setIsExportingPassbook] = useState(false)
 
     const paybookQueryInput = useMemo(() => (
@@ -158,6 +165,7 @@ export function MobilePayslipClient({ profile }: { profile: any }) {
     }, [paybook?.entries, typeFilter])
 
     const applyPassbookPreset = (preset: "all" | "last_6" | "custom") => {
+        setPeriodPreset(preset)
         if (preset === "all") {
             setPeriodMode("all")
             return
@@ -446,22 +454,43 @@ export function MobilePayslipClient({ profile }: { profile: any }) {
     return (
         <div className="flex flex-col h-[calc(100dvh-5rem-5rem)] -mx-4 -mt-4 bg-slate-50 dark:bg-slate-950">
             {/* Fixed Top Section */}
-            <div className="flex-none px-4 pt-3 pb-3 space-y-3 z-10 bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800 shadow-sm relative">
+            <div className={`flex-none px-3 z-10 bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800 shadow-sm relative ${activeTab === "passbook" ? "pt-2 pb-2 space-y-2" : "px-4 pt-3 pb-3 space-y-3"}`}>
                 {/* Header */}
-                <header className="flex items-center justify-between">
+                <header className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
-                        <Receipt className="w-5 h-5 text-orange-500" />
-                        <h1 className="text-lg font-black tracking-tight flex items-center gap-2">
+                        <Receipt className="w-4 h-4 text-orange-500" />
+                        <h1 className="text-base font-black tracking-tight flex items-center gap-1.5">
                             My PaySlips
+                            {activeTab === "passbook" && isPaybookFetching && (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin text-slate-400" />
+                            )}
                         </h1>
                     </div>
+                    {activeTab === "passbook" && (
+                        <div className="flex items-center gap-1.5">
+                            <Badge variant="secondary" className="bg-slate-200/70 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-bold rounded-md text-[10px] px-1.5 py-0.5">
+                                {filteredPassbookEntries.length} Txns
+                            </Badge>
+                            <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                className="h-6 px-2 text-[10px] font-bold rounded-md"
+                                onClick={handleExportPassbookPdf}
+                                disabled={!paybook || isExportingPassbook || filteredPassbookEntries.length === 0}
+                            >
+                                {isExportingPassbook ? <Loader2 className="w-3 h-3 mr-1 animate-spin" /> : <Download className="w-3 h-3 mr-1" />}
+                                PDF
+                            </Button>
+                        </div>
+                    )}
                 </header>
 
                 {/* Tabs switcher */}
-                <div className="flex bg-slate-100 dark:bg-slate-900 p-1 rounded-xl">
+                <div className="flex bg-slate-100 dark:bg-slate-900 p-0.5 rounded-xl">
                     <button
                         onClick={() => setActiveTab("monthly")}
-                        className={`flex-1 py-1.5 text-xs font-bold rounded-lg transition-all ${
+                        className={`flex-1 py-1 text-xs font-bold rounded-lg transition-all ${
                             activeTab === "monthly"
                                 ? "bg-white dark:bg-slate-800 shadow text-orange-600 dark:text-orange-400"
                                 : "text-slate-500 hover:text-slate-700 dark:hover:text-slate-300"
@@ -471,7 +500,7 @@ export function MobilePayslipClient({ profile }: { profile: any }) {
                     </button>
                     <button
                         onClick={() => setActiveTab("passbook")}
-                        className={`flex-1 py-1.5 text-xs font-bold rounded-lg transition-all ${
+                        className={`flex-1 py-1 text-xs font-bold rounded-lg transition-all ${
                             activeTab === "passbook"
                                 ? "bg-white dark:bg-slate-800 shadow text-orange-600 dark:text-orange-400"
                                 : "text-slate-500 hover:text-slate-700 dark:hover:text-slate-300"
@@ -516,8 +545,8 @@ export function MobilePayslipClient({ profile }: { profile: any }) {
                 )}
             </div>
 
-            {/* Scrollable List */}
-            <div className="flex-1 overflow-y-auto px-2.5 pb-4 pt-4 space-y-4 hide-scrollbar">
+            {/* Content Area */}
+            <div className={activeTab === "passbook" ? "flex-1 min-h-0 flex flex-col px-2.5 py-2 gap-1.5 overflow-hidden" : "flex-1 overflow-y-auto px-2.5 pb-4 pt-4 space-y-4 hide-scrollbar"}>
                 {activeTab === "monthly" ? (
                     <div className="space-y-4">
 
@@ -766,188 +795,52 @@ export function MobilePayslipClient({ profile }: { profile: any }) {
                         )}
                     </div>
                 ) : (
-                    /* Passbook View (identical ledger & balance calculation to Web Portal Salary Book) */
-                    <div className="space-y-3">
-                        <div className="flex items-center justify-between px-1">
-                            <div className="flex items-center gap-2">
-                                <BookOpen className="w-4 h-4 text-orange-500" />
-                                <h2 className="text-xs font-black uppercase tracking-widest text-slate-500">Salary Passbook</h2>
-                                {isPaybookFetching && <Loader2 className="w-3.5 h-3.5 animate-spin text-slate-400" />}
-                            </div>
-                            <div className="flex items-center gap-1.5">
-                                <Badge variant="secondary" className="bg-slate-200/50 dark:bg-slate-800 text-slate-600 dark:text-slate-400 font-black rounded-lg text-[10px]">
-                                    {filteredPassbookEntries.length} Txns
-                                </Badge>
-                                <Button
-                                    type="button"
-                                    variant="outline"
-                                    size="sm"
-                                    className="h-7 px-2.5 text-[11px] font-bold rounded-lg"
-                                    onClick={handleExportPassbookPdf}
-                                    disabled={!paybook || isExportingPassbook || filteredPassbookEntries.length === 0}
-                                >
-                                    {isExportingPassbook ? <Loader2 className="w-3 h-3 mr-1 animate-spin" /> : <Download className="w-3 h-3 mr-1" />}
-                                    PDF
-                                </Button>
-                            </div>
-                        </div>
-
-                        {/* Compact Period & Type Filters */}
-                        <div className="bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-800 rounded-2xl p-2.5 space-y-2 shadow-sm">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                                <button
-                                    type="button"
-                                    onClick={() => applyPassbookPreset("all")}
-                                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors ${
-                                        periodMode === "all"
-                                            ? "bg-orange-500 text-white"
-                                            : "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400"
-                                    }`}
-                                >
-                                    All Periods
-                                </button>
-                                <button
-                                    type="button"
-                                    onClick={() => applyPassbookPreset("last_6")}
-                                    className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400"
-                                >
-                                    Last 6 Months
-                                </button>
-                                <button
-                                    type="button"
-                                    onClick={() => applyPassbookPreset("custom")}
-                                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors ${
-                                        periodMode === "custom"
-                                            ? "bg-orange-500 text-white"
-                                            : "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400"
-                                    }`}
-                                >
-                                    Month Range
-                                </button>
-                            </div>
-
-                            {periodMode === "custom" && (
-                                <div className="grid grid-cols-2 gap-2 pt-1">
-                                    <div className="space-y-1">
-                                        <span className="text-[9px] font-bold uppercase tracking-wider text-slate-400">From</span>
-                                        <div className="flex gap-1">
-                                            <Select value={String(fromMonth)} onValueChange={(v) => setFromMonth(Number(v))}>
-                                                <SelectTrigger className="h-8 text-xs bg-slate-50 dark:bg-slate-800 border-none rounded-lg">
-                                                    <SelectValue />
-                                                </SelectTrigger>
-                                                <SelectContent>
-                                                    {MONTHS.map((m, i) => (
-                                                        <SelectItem key={m} value={String(i + 1)}>{m.slice(0, 3)}</SelectItem>
-                                                    ))}
-                                                </SelectContent>
-                                            </Select>
-                                            <Select value={String(fromYear)} onValueChange={(v) => setFromYear(Number(v))}>
-                                                <SelectTrigger className="h-8 w-20 text-xs bg-slate-50 dark:bg-slate-800 border-none rounded-lg">
-                                                    <SelectValue />
-                                                </SelectTrigger>
-                                                <SelectContent>
-                                                    {years.map((y) => (
-                                                        <SelectItem key={y} value={String(y)}>{y}</SelectItem>
-                                                    ))}
-                                                </SelectContent>
-                                            </Select>
-                                        </div>
-                                    </div>
-                                    <div className="space-y-1">
-                                        <span className="text-[9px] font-bold uppercase tracking-wider text-slate-400">To</span>
-                                        <div className="flex gap-1">
-                                            <Select value={String(toMonth)} onValueChange={(v) => setToMonth(Number(v))}>
-                                                <SelectTrigger className="h-8 text-xs bg-slate-50 dark:bg-slate-800 border-none rounded-lg">
-                                                    <SelectValue />
-                                                </SelectTrigger>
-                                                <SelectContent>
-                                                    {MONTHS.map((m, i) => (
-                                                        <SelectItem key={m} value={String(i + 1)}>{m.slice(0, 3)}</SelectItem>
-                                                    ))}
-                                                </SelectContent>
-                                            </Select>
-                                            <Select value={String(toYear)} onValueChange={(v) => setToYear(Number(v))}>
-                                                <SelectTrigger className="h-8 w-20 text-xs bg-slate-50 dark:bg-slate-800 border-none rounded-lg">
-                                                    <SelectValue />
-                                                </SelectTrigger>
-                                                <SelectContent>
-                                                    {years.map((y) => (
-                                                        <SelectItem key={y} value={String(y)}>{y}</SelectItem>
-                                                    ))}
-                                                </SelectContent>
-                                            </Select>
-                                        </div>
-                                    </div>
-                                </div>
-                            )}
-
-                            <div className="flex flex-wrap items-center gap-1 pt-1 border-t border-slate-100 dark:border-slate-800">
-                                {([
-                                    { key: "all", label: "All" },
-                                    { key: "salary", label: "Salaries" },
-                                    { key: "advance", label: "Advances" },
-                                    { key: "payment", label: "Payments" },
-                                ] as const).map((item) => (
-                                    <button
-                                        key={item.key}
-                                        type="button"
-                                        onClick={() => setTypeFilter(item.key)}
-                                        className={`px-2.5 py-1 rounded-lg text-[10px] font-bold transition-colors ${
-                                            typeFilter === item.key
-                                                ? "bg-slate-900 dark:bg-white text-white dark:text-slate-900"
-                                                : "bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400"
-                                        }`}
-                                    >
-                                        {item.label}
-                                    </button>
-                                ))}
-                            </div>
-                        </div>
-
+                    /* Compact One-Screen Passbook View (zero horizontal scroll, fits summary + filters + ledger on screen) */
+                    <div className="flex-1 min-h-0 flex flex-col gap-1.5">
                         {isPaybookLoading ? (
-                            <div className="flex flex-col items-center justify-center min-h-[280px] p-6 bg-white dark:bg-slate-900 border dark:border-slate-800 rounded-[1.5rem] shadow-sm space-y-4">
+                            <div className="flex-1 flex flex-col items-center justify-center p-6 bg-white dark:bg-slate-900 border dark:border-slate-800 rounded-2xl shadow-sm space-y-3">
                                 <div className="relative flex items-center justify-center">
                                     <motion.div
                                         animate={{ rotate: 360 }}
                                         transition={{ repeat: Infinity, duration: 1.2, ease: "linear" }}
-                                        className="w-12 h-12 rounded-full border-4 border-slate-100 dark:border-slate-800 border-t-orange-500 dark:border-t-orange-400"
+                                        className="w-10 h-10 rounded-full border-4 border-slate-100 dark:border-slate-800 border-t-orange-500 dark:border-t-orange-400"
                                     />
-                                    <div className="absolute w-4 h-4 rounded-full bg-orange-500/20 dark:bg-orange-400/20 blur-sm animate-pulse" />
+                                    <div className="absolute w-3.5 h-3.5 rounded-full bg-orange-500/20 dark:bg-orange-400/20 blur-sm animate-pulse" />
                                 </div>
-                                <div className="text-center space-y-1">
-                                    <h4 className="text-sm font-black text-slate-800 dark:text-slate-200 tracking-wide animate-pulse">
+                                <div className="text-center space-y-0.5">
+                                    <h4 className="text-xs font-black text-slate-800 dark:text-slate-200 tracking-wide animate-pulse">
                                         Fetching Passbook Data...
                                     </h4>
-                                    <p className="text-[11px] font-semibold text-slate-400 dark:text-slate-500 uppercase tracking-widest">
+                                    <p className="text-[10px] font-semibold text-slate-400 dark:text-slate-500 uppercase tracking-widest">
                                         Connecting to database
                                     </p>
                                 </div>
                             </div>
-                        ) : !paybook || (filteredPassbookEntries.length === 0 && periodMode === "all") ? (
+                        ) : !paybook || (filteredPassbookEntries.length === 0 && periodMode === "all" && typeFilter === "all") ? (
                             <motion.div
                                 initial={{ opacity: 0, scale: 0.95 }}
                                 animate={{ opacity: 1, scale: 1 }}
-                                className="bg-white dark:bg-slate-900 border dark:border-slate-800 rounded-[1.5rem] p-8 text-center flex flex-col items-center justify-center min-h-[200px]"
+                                className="flex-1 bg-white dark:bg-slate-900 border dark:border-slate-800 rounded-2xl p-6 text-center flex flex-col items-center justify-center"
                             >
-                                <div className="w-16 h-16 bg-slate-100 dark:bg-slate-800 rounded-full flex items-center justify-center mb-4">
-                                    <Receipt className="w-8 h-8 text-slate-400" />
+                                <div className="w-12 h-12 bg-slate-100 dark:bg-slate-800 rounded-full flex items-center justify-center mb-3">
+                                    <Receipt className="w-6 h-6 text-slate-400" />
                                 </div>
-                                <h3 className="text-base font-black text-slate-900 dark:text-white mb-1">No Passbook Records</h3>
-                                <p className="text-[13px] font-medium text-slate-500 max-w-[240px] leading-snug">
+                                <h3 className="text-sm font-black text-slate-900 dark:text-white mb-1">No Passbook Records</h3>
+                                <p className="text-xs font-medium text-slate-500 max-w-[230px] leading-snug">
                                     No generated salary slips, advances, or salary payments found yet.
                                 </p>
                             </motion.div>
                         ) : (
                             <>
-                                {/* 4 Summary KPI Cards matching Web Portal Salary Book */}
+                                {/* Unified Compact Summary Card */}
                                 {(() => {
                                     const s = paybook.summary
                                     const dueBal = s.closingBalance ?? 0
                                     const dueLabel = dueBal > 0
                                         ? "Amount Due (Payable)"
                                         : dueBal < 0
-                                        ? "Advance Recoverable"
-                                        : "Amount Due (Settled)"
+                                        ? "Adv. Recoverable"
+                                        : "Settled"
                                     const dueColor = dueBal > 0
                                         ? "text-amber-600 dark:text-amber-400"
                                         : dueBal < 0
@@ -955,280 +848,347 @@ export function MobilePayslipClient({ profile }: { profile: any }) {
                                         : "text-emerald-600 dark:text-emerald-400"
 
                                     return (
-                                        <div className="space-y-2.5">
-                                            <div className="grid grid-cols-2 gap-2">
-                                                <div className="bg-white dark:bg-slate-900 border border-amber-200/60 dark:border-amber-500/20 rounded-2xl p-3 shadow-sm">
-                                                    <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
-                                                        <Wallet className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                                        <div className="flex-none bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl px-3 py-2 shadow-sm space-y-1.5">
+                                            <div className="flex items-center justify-between gap-2">
+                                                <div className="min-w-0">
+                                                    <div className="flex items-center gap-1 text-[9px] font-bold uppercase tracking-wider text-slate-500">
+                                                        <Wallet className="w-3 h-3 text-amber-500 shrink-0" />
                                                         <span className="truncate">{dueLabel}</span>
                                                     </div>
-                                                    <div className={`text-lg font-black tabular-nums ${dueColor}`}>
+                                                    <div className={`text-lg font-black tabular-nums leading-tight ${dueColor}`}>
                                                         {formatPassbookCurr(dueBal)}
                                                     </div>
                                                 </div>
 
-                                                <div className="bg-white dark:bg-slate-900 border border-emerald-200/60 dark:border-emerald-500/20 rounded-2xl p-3 shadow-sm">
-                                                    <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
-                                                        <TrendingUp className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
-                                                        <span className="truncate">Total Net Earning</span>
+                                                <div className="grid grid-cols-3 gap-1.5 shrink-0 text-right">
+                                                    <div className="bg-emerald-50/70 dark:bg-emerald-500/10 rounded-lg px-2 py-1">
+                                                        <div className="text-[8px] font-bold uppercase text-emerald-700/70 dark:text-emerald-400/70">Net Earn</div>
+                                                        <div className="text-[11px] font-black tabular-nums text-emerald-600 dark:text-emerald-400 leading-tight">
+                                                            {formatPassbookCurr(s.totalNetEarning)}
+                                                        </div>
                                                     </div>
-                                                    <div className="text-lg font-black tabular-nums text-emerald-600 dark:text-emerald-400">
-                                                        {formatPassbookCurr(s.totalNetEarning)}
+                                                    <div className="bg-blue-50/70 dark:bg-blue-500/10 rounded-lg px-2 py-1">
+                                                        <div className="text-[8px] font-bold uppercase text-blue-700/70 dark:text-blue-400/70">Paid</div>
+                                                        <div className="text-[11px] font-black tabular-nums text-blue-600 dark:text-blue-400 leading-tight">
+                                                            {formatPassbookCurr(s.totalPaid)}
+                                                        </div>
                                                     </div>
-                                                </div>
-
-                                                <div className="bg-white dark:bg-slate-900 border border-blue-200/60 dark:border-blue-500/20 rounded-2xl p-3 shadow-sm">
-                                                    <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
-                                                        <CreditCard className="w-3.5 h-3.5 text-blue-500 shrink-0" />
-                                                        <span className="truncate">Total Paid</span>
-                                                    </div>
-                                                    <div className="text-lg font-black tabular-nums text-blue-600 dark:text-blue-400">
-                                                        {formatPassbookCurr(s.totalPaid)}
-                                                    </div>
-                                                </div>
-
-                                                <div className="bg-white dark:bg-slate-900 border border-indigo-200/60 dark:border-indigo-500/20 rounded-2xl p-3 shadow-sm">
-                                                    <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
-                                                        <HandCoins className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
-                                                        <span className="truncate">Advances Taken</span>
-                                                    </div>
-                                                    <div className="text-lg font-black tabular-nums text-indigo-600 dark:text-indigo-400">
-                                                        {formatPassbookCurr(s.totalAdvancesTaken)}
+                                                    <div className="bg-indigo-50/70 dark:bg-indigo-500/10 rounded-lg px-2 py-1">
+                                                        <div className="text-[8px] font-bold uppercase text-indigo-700/70 dark:text-indigo-400/70">Advances</div>
+                                                        <div className="text-[11px] font-black tabular-nums text-indigo-600 dark:text-indigo-400 leading-tight">
+                                                            {formatPassbookCurr(s.totalAdvancesTaken)}
+                                                        </div>
                                                     </div>
                                                 </div>
                                             </div>
 
-                                            {/* Breakdown Strip matching Web Portal */}
-                                            <div className="bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-800 rounded-2xl px-3 py-2.5 grid grid-cols-2 gap-x-3 gap-y-1.5 text-[11px] shadow-sm">
-                                                <div className="flex justify-between gap-1">
-                                                    <span className="text-slate-500">Gross Earning:</span>
-                                                    <strong className="tabular-nums text-slate-900 dark:text-white">{formatPassbookCurr(s.totalGrossEarning)}</strong>
-                                                </div>
-                                                <div className="flex justify-between gap-1">
-                                                    <span className="text-slate-500">Absence/Other:</span>
-                                                    <strong className="tabular-nums text-rose-500">{formatPassbookCurr(s.totalDeductions)}</strong>
-                                                </div>
-                                                <div className="flex justify-between gap-1">
-                                                    <span className="text-slate-500">Adv. Recovered:</span>
-                                                    <strong className="tabular-nums text-amber-500">{formatPassbookCurr(s.totalAdvanceRecovered)}</strong>
-                                                </div>
-                                                <div className="flex justify-between gap-1">
-                                                    <span className="text-slate-500">Pending Adv/CF:</span>
-                                                    <strong className={`tabular-nums ${s.pendingAdvanceBalance > 0 ? "text-rose-500" : "text-emerald-500"}`}>
-                                                        {formatPassbookCurr(s.pendingAdvanceBalance)}
-                                                    </strong>
-                                                </div>
-                                                {periodMode === "custom" && (
-                                                    <div className="col-span-2 flex justify-between pt-1 border-t border-slate-100 dark:border-slate-800">
-                                                        <span className="text-slate-500">Overall Lifetime Due:</span>
-                                                        <strong className="tabular-nums text-slate-900 dark:text-white">{formatPassbookCurr(s.overallAmountDue)}</strong>
-                                                    </div>
-                                                )}
+                                            <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 pt-1 border-t border-slate-100 dark:border-slate-800 text-[10px] text-slate-500">
+                                                <span>Gross <strong className="tabular-nums text-slate-800 dark:text-slate-200">{formatPassbookCurr(s.totalGrossEarning)}</strong></span>
+                                                <span>Ded <strong className="tabular-nums text-rose-500">{formatPassbookCurr(s.totalDeductions)}</strong></span>
+                                                <span>Recov <strong className="tabular-nums text-amber-500">{formatPassbookCurr(s.totalAdvanceRecovered)}</strong></span>
+                                                <span>Pend/CF <strong className={`tabular-nums ${s.pendingAdvanceBalance > 0 ? "text-rose-500" : "text-emerald-500"}`}>{formatPassbookCurr(s.pendingAdvanceBalance)}</strong></span>
                                             </div>
                                         </div>
                                     )
                                 })()}
 
-                                {/* Bank-Passbook Ledger Table matching Web Portal */}
-                                <motion.div
-                                    variants={containerVars}
-                                    initial="hidden"
-                                    animate="show"
-                                    className="bg-white dark:bg-slate-900 border dark:border-slate-800 rounded-[1.5rem] overflow-hidden shadow-md"
-                                >
-                                    <div className="overflow-x-auto">
-                                        <table className="w-full min-w-[820px] text-left border-collapse text-xs">
-                                            <thead>
-                                                <tr className="bg-slate-100 dark:bg-slate-800/50 text-[10px] font-black uppercase tracking-wider text-slate-500 border-b border-slate-200 dark:border-slate-800">
-                                                    <th className="px-3 py-3 whitespace-nowrap">Date</th>
-                                                    <th className="px-3 py-3">Type &amp; Particulars</th>
-                                                    <th className="px-3 py-3 text-right whitespace-nowrap">Gross Earning</th>
-                                                    <th className="px-3 py-3 text-right whitespace-nowrap">Deduction</th>
-                                                    <th className="px-3 py-3 text-right whitespace-nowrap">Net Salary (Cr +)</th>
-                                                    <th className="px-3 py-3 text-right whitespace-nowrap">Adv / Paid (Dr −)</th>
-                                                    <th className="px-3 py-3 text-right whitespace-nowrap">Adv. Recovery / CF</th>
-                                                    <th className="px-3 py-3 text-right whitespace-nowrap">Balance</th>
-                                                </tr>
-                                            </thead>
-                                            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                                                {periodMode === "custom" && (
-                                                    <tr className="bg-slate-50/70 dark:bg-slate-800/30 font-semibold">
-                                                        <td className="px-3 py-2.5 whitespace-nowrap text-slate-500">
-                                                            {MONTHS[fromMonth - 1].slice(0, 3)} 01, {fromYear}
-                                                        </td>
-                                                        <td className="px-3 py-2.5" colSpan={6}>
-                                                            <span className="uppercase tracking-wider text-[10px] text-slate-500">
-                                                                Opening Balance Brought Forward
-                                                            </span>
-                                                        </td>
-                                                        <td className={`px-3 py-2.5 text-right font-bold tabular-nums whitespace-nowrap ${
-                                                            paybook.openingBalance > 0
-                                                                ? "text-amber-500"
-                                                                : paybook.openingBalance < 0
-                                                                ? "text-rose-500"
-                                                                : "text-slate-400"
-                                                        }`}>
-                                                            {formatPassbookCurr(paybook.openingBalance)}
-                                                        </td>
-                                                    </tr>
-                                                )}
+                                {/* Single-Row Compact Filter Bar */}
+                                <div className="flex-none bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-xl px-2 py-1.5 shadow-sm space-y-1.5">
+                                    <div className="flex items-center justify-between gap-1.5">
+                                        <Select
+                                            value={periodPreset}
+                                            onValueChange={(val) => applyPassbookPreset(val as "all" | "last_6" | "custom")}
+                                        >
+                                            <SelectTrigger className="h-7 w-[112px] text-[10px] font-bold bg-slate-100 dark:bg-slate-800 border-none rounded-lg px-2 shrink-0">
+                                                <SelectValue />
+                                            </SelectTrigger>
+                                            <SelectContent>
+                                                <SelectItem value="all" className="text-xs font-semibold">All Periods</SelectItem>
+                                                <SelectItem value="last_6" className="text-xs font-semibold">Last 6 Months</SelectItem>
+                                                <SelectItem value="custom" className="text-xs font-semibold">Month Range</SelectItem>
+                                            </SelectContent>
+                                        </Select>
 
-                                                {filteredPassbookEntries.length === 0 ? (
-                                                    <tr>
-                                                        <td colSpan={8} className="px-3 py-8 text-center text-slate-400">
-                                                            No entries in this period.
-                                                        </td>
-                                                    </tr>
-                                                ) : (
-                                                    filteredPassbookEntries.map((entry) => {
-                                                        const debitAmt = entry.type === "advance"
-                                                            ? entry.advanceTaken
-                                                            : entry.type === "payment"
-                                                            ? entry.paidAmount
-                                                            : 0
-
-                                                        return (
-                                                            <tr key={entry.id} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/30 transition-colors">
-                                                                <td className="px-3 py-3 whitespace-nowrap align-top">
-                                                                    <div className="font-semibold text-slate-900 dark:text-white">{formatDateLabel(entry.date)}</div>
-                                                                    {entry.type === "salary" && entry.secondaryDate && (
-                                                                        <div className="text-[10px] text-slate-400 mt-0.5">
-                                                                            Gen: {formatDateLabel(entry.secondaryDate)}
-                                                                        </div>
-                                                                    )}
-                                                                </td>
-
-                                                                <td className="px-3 py-3 align-top max-w-[260px]">
-                                                                    <div className="flex flex-wrap items-center gap-1">
-                                                                        {entry.type === "salary" && (
-                                                                            <Badge className="bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/20 text-[10px] px-1.5 py-0 gap-1" variant="outline">
-                                                                                <ArrowDownLeft className="w-3 h-3" /> Salary
-                                                                            </Badge>
-                                                                        )}
-                                                                        {entry.type === "advance" && (
-                                                                            <Badge className="bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/20 text-[10px] px-1.5 py-0 gap-1" variant="outline">
-                                                                                <ArrowUpRight className="w-3 h-3" /> Advance
-                                                                            </Badge>
-                                                                        )}
-                                                                        {entry.type === "payment" && (
-                                                                            <Badge className="bg-blue-500/15 text-blue-600 dark:text-blue-400 border-blue-500/20 text-[10px] px-1.5 py-0 gap-1" variant="outline">
-                                                                                <CheckCircle2 className="w-3 h-3" /> Paid
-                                                                            </Badge>
-                                                                        )}
-                                                                        <span className="font-bold text-slate-900 dark:text-white">{entry.title}</span>
-                                                                        <Badge variant="secondary" className="text-[9px] px-1.5 py-0 font-semibold">
-                                                                            {entry.statusLabel}
-                                                                        </Badge>
-                                                                    </div>
-                                                                    <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 break-words whitespace-pre-line">
-                                                                        {entry.particulars}
-                                                                    </div>
-                                                                    {entry.type === "salary" && (
-                                                                        <div className="text-[10px] text-slate-400 mt-0.5">
-                                                                            Slip Take-Home: <span className="font-semibold text-slate-700 dark:text-slate-200">{formatPassbookCurr(entry.takeHome)}</span>
-                                                                        </div>
-                                                                    )}
-                                                                </td>
-
-                                                                <td className="px-3 py-3 text-right tabular-nums whitespace-nowrap align-top font-semibold text-slate-900 dark:text-white">
-                                                                    {entry.grossEarning > 0 ? formatPassbookCurr(entry.grossEarning) : "—"}
-                                                                </td>
-
-                                                                <td className="px-3 py-3 text-right tabular-nums whitespace-nowrap align-top font-semibold text-rose-500">
-                                                                    {entry.deduction > 0 ? formatPassbookCurr(entry.deduction) : "—"}
-                                                                </td>
-
-                                                                <td className="px-3 py-3 text-right tabular-nums whitespace-nowrap align-top font-bold text-emerald-600 dark:text-emerald-400">
-                                                                    {entry.netEarning > 0 ? `+${formatPassbookCurr(entry.netEarning)}` : "—"}
-                                                                </td>
-
-                                                                <td className="px-3 py-3 text-right tabular-nums whitespace-nowrap align-top font-bold">
-                                                                    {debitAmt > 0 ? (
-                                                                        <span className={entry.type === "advance" ? "text-rose-500" : "text-blue-500"}>
-                                                                            -{formatPassbookCurr(debitAmt)}
-                                                                        </span>
-                                                                    ) : (
-                                                                        <span className="text-slate-400">—</span>
-                                                                    )}
-                                                                </td>
-
-                                                                <td className="px-3 py-3 text-right tabular-nums whitespace-nowrap align-top">
-                                                                    {entry.advanceRecovered > 0 ? (
-                                                                        <div>
-                                                                            <span className="font-semibold text-amber-500">{formatPassbookCurr(entry.advanceRecovered)}</span>
-                                                                            {entry.carryForwardGenerated > 0 && (
-                                                                                <div className="text-[10px] text-rose-500 font-semibold mt-0.5">
-                                                                                    Next CF: {formatPassbookCurr(entry.carryForwardGenerated)}
-                                                                                </div>
-                                                                            )}
-                                                                        </div>
-                                                                    ) : (
-                                                                        <span className="text-slate-400">—</span>
-                                                                    )}
-                                                                </td>
-
-                                                                <td className={`px-3 py-3 text-right tabular-nums whitespace-nowrap align-top font-bold ${
-                                                                    entry.runningBalance > 0
-                                                                        ? "text-amber-500"
-                                                                        : entry.runningBalance < 0
-                                                                        ? "text-rose-500"
-                                                                        : "text-emerald-500"
-                                                                }`}>
-                                                                    <div>{formatPassbookCurr(entry.runningBalance)}</div>
-                                                                    <div className="text-[9px] font-semibold uppercase tracking-wider opacity-80">
-                                                                        {entry.runningBalance > 0
-                                                                            ? "Due (Payable)"
-                                                                            : entry.runningBalance < 0
-                                                                            ? "Adv. Bal"
-                                                                            : "Settled"}
-                                                                    </div>
-                                                                </td>
-                                                            </tr>
-                                                        )
-                                                    })
-                                                )}
-                                            </tbody>
-                                            <tfoot>
-                                                {(() => {
-                                                    const s = paybook.summary
-                                                    return (
-                                                        <tr className="bg-slate-50 dark:bg-slate-800/30 font-black text-xs border-t-2 border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white">
-                                                            <td className="px-3 py-4 uppercase tracking-wider text-[10px] text-slate-500 whitespace-nowrap" colSpan={2}>
-                                                                Period Totals {typeFilter !== "all" ? "(Full Period)" : ""}
-                                                            </td>
-                                                            <td className="px-3 py-4 text-right tabular-nums whitespace-nowrap">
-                                                                {formatPassbookCurr(s.totalGrossEarning)}
-                                                            </td>
-                                                            <td className="px-3 py-4 text-right tabular-nums text-rose-500 whitespace-nowrap">
-                                                                {formatPassbookCurr(s.totalDeductions)}
-                                                            </td>
-                                                            <td className="px-3 py-4 text-right tabular-nums text-emerald-600 dark:text-emerald-400 whitespace-nowrap">
-                                                                {s.totalNetEarning > 0 ? `+${formatPassbookCurr(s.totalNetEarning)}` : formatPassbookCurr(0)}
-                                                            </td>
-                                                            <td className="px-3 py-4 text-right tabular-nums text-rose-500 whitespace-nowrap">
-                                                                {s.totalAdvancesTaken + s.totalPaid > 0
-                                                                    ? `-${formatPassbookCurr(s.totalAdvancesTaken + s.totalPaid)}`
-                                                                    : formatPassbookCurr(0)}
-                                                            </td>
-                                                            <td className="px-3 py-4 text-right tabular-nums text-amber-500 whitespace-nowrap">
-                                                                {formatPassbookCurr(s.totalAdvanceRecovered)}
-                                                            </td>
-                                                            <td className={`px-3 py-4 text-right tabular-nums whitespace-nowrap ${
-                                                                s.closingBalance > 0
-                                                                    ? "text-amber-500"
-                                                                    : s.closingBalance < 0
-                                                                    ? "text-rose-500"
-                                                                    : "text-emerald-500"
-                                                            }`}>
-                                                                {formatPassbookCurr(s.closingBalance)}
-                                                            </td>
-                                                        </tr>
-                                                    )
-                                                })()}
-                                            </tfoot>
-                                        </table>
+                                        <div className="flex items-center gap-1 overflow-x-auto hide-scrollbar">
+                                            {([
+                                                { key: "all", label: "All" },
+                                                { key: "salary", label: "Salary" },
+                                                { key: "advance", label: "Adv" },
+                                                { key: "payment", label: "Paid" },
+                                            ] as const).map((item) => (
+                                                <button
+                                                    key={item.key}
+                                                    type="button"
+                                                    onClick={() => setTypeFilter(item.key)}
+                                                    className={`px-2 py-1 rounded-md text-[10px] font-bold whitespace-nowrap transition-colors ${
+                                                        typeFilter === item.key
+                                                            ? "bg-slate-900 dark:bg-white text-white dark:text-slate-900"
+                                                            : "bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400"
+                                                    }`}
+                                                >
+                                                    {item.label}
+                                                </button>
+                                            ))}
+                                        </div>
                                     </div>
-                                </motion.div>
+
+                                    {periodPreset === "custom" && (
+                                        <div className="grid grid-cols-2 gap-1.5 pt-1 border-t border-slate-100 dark:border-slate-800">
+                                            <div className="flex items-center gap-1">
+                                                <span className="text-[9px] font-bold uppercase text-slate-400">From</span>
+                                                <Select value={String(fromMonth)} onValueChange={(v) => setFromMonth(Number(v))}>
+                                                    <SelectTrigger className="h-6 text-[10px] bg-slate-50 dark:bg-slate-800 border-none rounded px-1.5 flex-1">
+                                                        <SelectValue />
+                                                    </SelectTrigger>
+                                                    <SelectContent>
+                                                        {MONTHS.map((m, i) => (
+                                                            <SelectItem key={m} value={String(i + 1)}>{m.slice(0, 3)}</SelectItem>
+                                                        ))}
+                                                    </SelectContent>
+                                                </Select>
+                                                <Select value={String(fromYear)} onValueChange={(v) => setFromYear(Number(v))}>
+                                                    <SelectTrigger className="h-6 w-16 text-[10px] bg-slate-50 dark:bg-slate-800 border-none rounded px-1.5">
+                                                        <SelectValue />
+                                                    </SelectTrigger>
+                                                    <SelectContent>
+                                                        {years.map((y) => (
+                                                            <SelectItem key={y} value={String(y)}>{y}</SelectItem>
+                                                        ))}
+                                                    </SelectContent>
+                                                </Select>
+                                            </div>
+                                            <div className="flex items-center gap-1">
+                                                <span className="text-[9px] font-bold uppercase text-slate-400">To</span>
+                                                <Select value={String(toMonth)} onValueChange={(v) => setToMonth(Number(v))}>
+                                                    <SelectTrigger className="h-6 text-[10px] bg-slate-50 dark:bg-slate-800 border-none rounded px-1.5 flex-1">
+                                                        <SelectValue />
+                                                    </SelectTrigger>
+                                                    <SelectContent>
+                                                        {MONTHS.map((m, i) => (
+                                                            <SelectItem key={m} value={String(i + 1)}>{m.slice(0, 3)}</SelectItem>
+                                                        ))}
+                                                    </SelectContent>
+                                                </Select>
+                                                <Select value={String(toYear)} onValueChange={(v) => setToYear(Number(v))}>
+                                                    <SelectTrigger className="h-6 w-16 text-[10px] bg-slate-50 dark:bg-slate-800 border-none rounded px-1.5">
+                                                        <SelectValue />
+                                                    </SelectTrigger>
+                                                    <SelectContent>
+                                                        {years.map((y) => (
+                                                            <SelectItem key={y} value={String(y)}>{y}</SelectItem>
+                                                        ))}
+                                                    </SelectContent>
+                                                </Select>
+                                            </div>
+                                        </div>
+                                    )}
+                                </div>
+
+                                {/* Compact One-Screen Ledger Card (No Horizontal Scroll + Tap Row for Full Details) */}
+                                <div className="flex-1 min-h-0 flex flex-col bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl overflow-hidden shadow-sm">
+                                    {/* Sticky Table Column Header */}
+                                    <div className="flex-none grid grid-cols-[minmax(0,1fr)_80px_84px] items-center gap-1.5 px-2.5 py-1.5 bg-slate-100/90 dark:bg-slate-800/70 border-b border-slate-200 dark:border-slate-800 text-[9px] font-black uppercase tracking-wider text-slate-500">
+                                        <div>Date &amp; Transaction</div>
+                                        <div className="text-right">Cr (+) / Dr (−)</div>
+                                        <div className="text-right">Balance</div>
+                                    </div>
+
+                                    {/* Scrollable Compact Rows */}
+                                    <div className="flex-1 min-h-0 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800/80 hide-scrollbar">
+                                        {periodMode === "custom" && (
+                                            <div className="grid grid-cols-[minmax(0,1fr)_80px_84px] items-center gap-1.5 px-2.5 py-1.5 bg-slate-50/70 dark:bg-slate-800/30 text-[11px]">
+                                                <div className="min-w-0">
+                                                    <div className="font-bold text-slate-600 dark:text-slate-300 truncate">Opening Balance</div>
+                                                    <div className="text-[9px] text-slate-400">{MONTHS[fromMonth - 1].slice(0, 3)} 01, {fromYear}</div>
+                                                </div>
+                                                <div className="text-right text-slate-400">—</div>
+                                                <div className={`text-right font-black tabular-nums ${
+                                                    paybook.openingBalance > 0
+                                                        ? "text-amber-500"
+                                                        : paybook.openingBalance < 0
+                                                        ? "text-rose-500"
+                                                        : "text-slate-400"
+                                                }`}>
+                                                    {formatPassbookCurr(paybook.openingBalance)}
+                                                </div>
+                                            </div>
+                                        )}
+
+                                        {filteredPassbookEntries.length === 0 ? (
+                                            <div className="px-3 py-8 text-center text-xs text-slate-400">
+                                                No transactions match this filter.
+                                            </div>
+                                        ) : (
+                                            filteredPassbookEntries.map((entry) => {
+                                                const isExpanded = expandedEntryId === entry.id
+                                                const debitAmt = entry.type === "advance"
+                                                    ? entry.advanceTaken
+                                                    : entry.type === "payment"
+                                                    ? entry.paidAmount
+                                                    : 0
+
+                                                return (
+                                                    <div key={entry.id} className="transition-colors hover:bg-slate-50/60 dark:hover:bg-slate-800/25">
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => setExpandedEntryId(isExpanded ? null : entry.id)}
+                                                            className="w-full text-left grid grid-cols-[minmax(0,1fr)_80px_84px] items-center gap-1.5 px-2.5 py-2"
+                                                        >
+                                                            {/* Left: Date + Badge + 1-line Title/Particulars */}
+                                                            <div className="min-w-0">
+                                                                <div className="flex items-center gap-1 min-w-0">
+                                                                    {entry.type === "salary" && (
+                                                                        <span className="inline-flex items-center gap-0.5 px-1 py-0 rounded bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 text-[9px] font-bold shrink-0">
+                                                                            <ArrowDownLeft className="w-2.5 h-2.5" />Sal
+                                                                        </span>
+                                                                    )}
+                                                                    {entry.type === "advance" && (
+                                                                        <span className="inline-flex items-center gap-0.5 px-1 py-0 rounded bg-amber-500/15 text-amber-700 dark:text-amber-400 text-[9px] font-bold shrink-0">
+                                                                            <ArrowUpRight className="w-2.5 h-2.5" />Adv
+                                                                        </span>
+                                                                    )}
+                                                                    {entry.type === "payment" && (
+                                                                        <span className="inline-flex items-center gap-0.5 px-1 py-0 rounded bg-blue-500/15 text-blue-700 dark:text-blue-400 text-[9px] font-bold shrink-0">
+                                                                            <CheckCircle2 className="w-2.5 h-2.5" />Paid
+                                                                        </span>
+                                                                    )}
+                                                                    <span className="text-[11px] font-bold text-slate-900 dark:text-white truncate">
+                                                                        {entry.title}
+                                                                    </span>
+                                                                    <ChevronDown className={`w-3 h-3 text-slate-400 shrink-0 transition-transform ${isExpanded ? "rotate-180" : ""}`} />
+                                                                </div>
+                                                                <div className="flex items-center gap-1 text-[9px] text-slate-500 dark:text-slate-400 mt-0.5 min-w-0">
+                                                                    <span className="font-semibold shrink-0">{formatShortDateLabel(entry.date)}</span>
+                                                                    <span>·</span>
+                                                                    <span className="truncate">
+                                                                        {entry.type === "salary"
+                                                                            ? `${entry.statusLabel} · Slip ${formatPassbookCurr(entry.takeHome)}`
+                                                                            : entry.particulars}
+                                                                    </span>
+                                                                </div>
+                                                            </div>
+
+                                                            {/* Middle: Credit (+) or Debit (-) */}
+                                                            <div className="text-right tabular-nums shrink-0">
+                                                                {entry.type === "salary" ? (
+                                                                    <>
+                                                                        <div className="text-[11px] font-black text-emerald-600 dark:text-emerald-400">
+                                                                            {entry.netEarning > 0 ? `+${formatPassbookCurr(entry.netEarning)}` : formatPassbookCurr(0)}
+                                                                        </div>
+                                                                        {entry.advanceRecovered > 0 && (
+                                                                            <div className="text-[8.5px] font-semibold text-amber-600 dark:text-amber-400">
+                                                                                Rec {formatPassbookCurr(entry.advanceRecovered)}
+                                                                            </div>
+                                                                        )}
+                                                                    </>
+                                                                ) : (
+                                                                    <>
+                                                                        <div className={`text-[11px] font-black ${entry.type === "advance" ? "text-rose-500" : "text-blue-500"}`}>
+                                                                            {debitAmt > 0 ? `-${formatPassbookCurr(debitAmt)}` : "—"}
+                                                                        </div>
+                                                                        <div className="text-[8.5px] font-semibold text-slate-400 truncate">
+                                                                            {entry.type === "advance" ? (entry.statusLabel.startsWith("Adjusted") ? "Adjusted" : "Pending") : "Paid"}
+                                                                        </div>
+                                                                    </>
+                                                                )}
+                                                            </div>
+
+                                                            {/* Right: Running Balance */}
+                                                            <div className={`text-right tabular-nums shrink-0 ${
+                                                                entry.runningBalance > 0
+                                                                    ? "text-amber-600 dark:text-amber-400"
+                                                                    : entry.runningBalance < 0
+                                                                    ? "text-rose-500"
+                                                                    : "text-emerald-600 dark:text-emerald-400"
+                                                            }`}>
+                                                                <div className="text-[11px] font-black">{formatPassbookCurr(entry.runningBalance)}</div>
+                                                                <div className="text-[8px] font-bold uppercase tracking-wider opacity-80">
+                                                                    {entry.runningBalance > 0 ? "Due" : entry.runningBalance < 0 ? "Adv" : "Settled"}
+                                                                </div>
+                                                            </div>
+                                                        </button>
+
+                                                        {/* Expandable Full Details Drawer */}
+                                                        {isExpanded && (
+                                                            <div className="px-2.5 pb-2.5 pt-1 bg-slate-50/90 dark:bg-slate-800/40 border-t border-dashed border-slate-200/80 dark:border-slate-700/60 text-[10px] space-y-1">
+                                                                <div className="flex flex-wrap items-center justify-between gap-1 text-slate-500">
+                                                                    <span>Date: <strong className="text-slate-800 dark:text-slate-200">{formatDateLabel(entry.date)}</strong></span>
+                                                                    {entry.secondaryDate && (
+                                                                        <span>Gen: <strong className="text-slate-800 dark:text-slate-200">{formatDateLabel(entry.secondaryDate)}</strong></span>
+                                                                    )}
+                                                                    <Badge variant="secondary" className="text-[9px] px-1.5 py-0 font-semibold">
+                                                                        {entry.statusLabel}
+                                                                    </Badge>
+                                                                </div>
+                                                                <div className="text-slate-600 dark:text-slate-300 break-words">
+                                                                    {entry.particulars}
+                                                                </div>
+                                                                {entry.type === "salary" && (
+                                                                    <div className="grid grid-cols-3 gap-1.5 pt-1 text-[9.5px] tabular-nums">
+                                                                        <div className="bg-white dark:bg-slate-900 rounded px-1.5 py-1 border border-slate-100 dark:border-slate-800">
+                                                                            <span className="text-slate-400 block">Gross</span>
+                                                                            <strong className="text-slate-800 dark:text-white">{formatPassbookCurr(entry.grossEarning)}</strong>
+                                                                        </div>
+                                                                        <div className="bg-white dark:bg-slate-900 rounded px-1.5 py-1 border border-slate-100 dark:border-slate-800">
+                                                                            <span className="text-slate-400 block">Deduction</span>
+                                                                            <strong className="text-rose-500">{formatPassbookCurr(entry.deduction)}</strong>
+                                                                        </div>
+                                                                        <div className="bg-white dark:bg-slate-900 rounded px-1.5 py-1 border border-slate-100 dark:border-slate-800">
+                                                                            <span className="text-slate-400 block">Take-Home</span>
+                                                                            <strong className="text-emerald-600">{formatPassbookCurr(entry.takeHome)}</strong>
+                                                                        </div>
+                                                                        {(entry.advanceRecovered > 0 || entry.carryForwardGenerated > 0) && (
+                                                                            <div className="col-span-3 flex justify-between bg-amber-50/60 dark:bg-amber-500/10 rounded px-2 py-1 text-amber-700 dark:text-amber-300">
+                                                                                <span>Adv. Recovered: <strong>{formatPassbookCurr(entry.advanceRecovered)}</strong></span>
+                                                                                {entry.carryForwardGenerated > 0 && (
+                                                                                    <span className="text-rose-500">Next CF: <strong>{formatPassbookCurr(entry.carryForwardGenerated)}</strong></span>
+                                                                                )}
+                                                                            </div>
+                                                                        )}
+                                                                    </div>
+                                                                )}
+                                                            </div>
+                                                        )}
+                                                    </div>
+                                                )
+                                            })
+                                        )}
+                                    </div>
+
+                                    {/* Sticky Period Totals Footer */}
+                                    {(() => {
+                                        const s = paybook.summary
+                                        return (
+                                            <div className="flex-none grid grid-cols-[minmax(0,1fr)_80px_84px] items-center gap-1.5 px-2.5 py-2 bg-slate-100 dark:bg-slate-800/80 border-t border-slate-200 dark:border-slate-800 text-[10px]">
+                                                <div className="min-w-0">
+                                                    <div className="font-black uppercase tracking-wider text-slate-600 dark:text-slate-300 text-[9px]">
+                                                        Period Totals {typeFilter !== "all" ? "(Full)" : ""}
+                                                    </div>
+                                                    <div className="text-[9px] text-slate-500 tabular-nums truncate">
+                                                        G {formatPassbookCurr(s.totalGrossEarning)} · D {formatPassbookCurr(s.totalDeductions)}
+                                                    </div>
+                                                </div>
+                                                <div className="text-right tabular-nums leading-tight shrink-0">
+                                                    <div className="font-black text-emerald-600 dark:text-emerald-400 text-[9.5px]">
+                                                        +{formatPassbookCurr(s.totalNetEarning)}
+                                                    </div>
+                                                    <div className="font-bold text-rose-500 text-[9.5px]">
+                                                        -{formatPassbookCurr(s.totalAdvancesTaken + s.totalPaid)}
+                                                    </div>
+                                                </div>
+                                                <div className={`text-right font-black tabular-nums text-[11px] shrink-0 ${
+                                                    s.closingBalance > 0
+                                                        ? "text-amber-600 dark:text-amber-400"
+                                                        : s.closingBalance < 0
+                                                        ? "text-rose-500"
+                                                        : "text-emerald-600 dark:text-emerald-400"
+                                                }`}>
+                                                    {formatPassbookCurr(s.closingBalance)}
+                                                </div>
+                                            </div>
+                                        )
+                                    })()}
+                                </div>
                             </>
                         )}
                     </div>
