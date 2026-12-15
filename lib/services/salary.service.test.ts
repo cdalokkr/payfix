@@ -446,5 +446,142 @@ describe('SalaryService.buildSalaryBookLedger', () => {
         // 1483.87 + 35131.19 - 30000 - 1483.87 = 5131.19
         expect(book.summary.closingBalance).toBe(5131.19)
     })
+
+    it('reconciles unpaid prior months with a later deficit carry-forward without inflating payable due', () => {
+        const summariesWithCarryForward = [
+            {
+                id: 'm-apr',
+                month: 4,
+                year: 2026,
+                gross_salary: '18000.00',
+                absence_deduction: '17280.00',
+                net_salary: '720.00',
+                advance_recovery: '0.00',
+                take_home: '720.00',
+                salary_breakdown: { gross_salary: 18000, absence_deduction: 17280, other_deductions: 0, advance_recovery: 0, carry_forward: 0 },
+                payments: [],
+            },
+            {
+                id: 'm-oct',
+                month: 10,
+                year: 2026,
+                gross_salary: '103444.45',
+                absence_deduction: '0.00',
+                net_salary: '103444.45',
+                advance_recovery: '0.00',
+                take_home: '103444.45',
+                salary_breakdown: { gross_salary: 103444.45, absence_deduction: 0, other_deductions: 0, advance_recovery: 0, carry_forward: 0 },
+                payments: [],
+            },
+            {
+                id: 'm-nov',
+                month: 11,
+                year: 2026,
+                gross_salary: '18000.00',
+                absence_deduction: '1800.00',
+                net_salary: '16200.00',
+                advance_recovery: '95000.00',
+                take_home: '0.00',
+                salary_breakdown: { gross_salary: 18000, absence_deduction: 1800, other_deductions: 0, advance_recovery: 95000, carry_forward: 78800 },
+                payments: [],
+            },
+        ]
+
+        const advances = [
+            {
+                id: 'adv-nov-1',
+                date: '2026-11-05',
+                amount: '50000.00',
+                particulars: 'NEFT Advance payment',
+                status: 'adjusted',
+                adjusted_in_month: 11,
+                adjusted_in_year: 2026,
+            },
+            {
+                id: 'adv-nov-2',
+                date: '2026-11-30',
+                amount: '45000.00',
+                particulars: 'advance gpay',
+                status: 'adjusted',
+                adjusted_in_month: 11,
+                adjusted_in_year: 2026,
+            },
+            {
+                id: 'adv-nov-cf',
+                date: '2026-12-01',
+                amount: '78800.00',
+                particulars: 'Salary deficit carry-forward from November 2026 payslip',
+                status: 'pending',
+                adjusted_in_month: null,
+                adjusted_in_year: null,
+            },
+        ]
+
+        const book = SalaryService.buildSalaryBookLedger({
+            summaries: summariesWithCarryForward,
+            advances,
+        })
+
+        expect(book.summary.totalNetEarning).toBe(120364.45)
+        expect(book.summary.totalAdvancesTaken).toBe(95000)
+        expect(book.summary.totalPaid).toBe(0)
+        expect(book.summary.pendingAdvanceBalance).toBe(78800)
+        // Must be 25364.45 (120364.45 - 95000), NOT 104164.45 (sum of clamped take_home)
+        expect(book.summary.closingBalance).toBe(25364.45)
+        expect(book.summary.overallAmountDue).toBe(25364.45)
+    })
+})
+
+describe('SalaryService.getMyPaybook', () => {
+    it('delegates to SalaryService.getSalaryBook so PWA paybook matches web Salary Book', async () => {
+        const mockLedgerResponse = {
+            employee: {
+                id: 'emp-1',
+                full_name: 'Mazharul Islam',
+                email: 'mazhar@example.com',
+                mobile_no: null,
+                role: 'employee',
+                status: 'active',
+                avatar_url: null,
+                designation_name: 'Team Leader',
+            },
+            openingBalance: 0,
+            entries: [],
+            summary: {
+                totalGrossEarning: 148703.24,
+                totalDeductions: 26715.48,
+                totalNetEarning: 121987.74,
+                totalAdvancesTaken: 96623.29,
+                totalAdvanceRecovered: 96623.29,
+                totalPaid: 0,
+                closingBalance: 25364.45,
+                pendingAdvanceBalance: 78800,
+                overallAmountDue: 25364.45,
+                lifetimeGrossEarning: 148703.24,
+                lifetimeDeductions: 26715.48,
+                lifetimeNetEarning: 121987.74,
+                lifetimeAdvancesTaken: 96623.29,
+                lifetimePaid: 0,
+            },
+        }
+
+        const spy = jest.spyOn(SalaryService, 'getSalaryBook').mockResolvedValueOnce(mockLedgerResponse as any)
+        const result = await SalaryService.getMyPaybook('emp-1', {
+            fromMonth: 4,
+            fromYear: 2026,
+            toMonth: 11,
+            toYear: 2026,
+        })
+
+        expect(spy).toHaveBeenCalledWith({
+            profileId: 'emp-1',
+            fromMonth: 4,
+            fromYear: 2026,
+            toMonth: 11,
+            toYear: 2026,
+        })
+        expect(result).toEqual(mockLedgerResponse)
+        spy.mockRestore()
+    })
 })
 

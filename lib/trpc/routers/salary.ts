@@ -267,8 +267,14 @@ export const salaryRouter = router({
         }),
 
     getMyPaybook: protectedProcedure
-        .query(async ({ ctx }) => {
-            return await SalaryService.getMyPaybook(ctx.profile.id)
+        .input(z.object({
+            fromMonth: z.number().min(1).max(12).optional(),
+            fromYear: z.number().min(2020).max(2100).optional(),
+            toMonth: z.number().min(1).max(12).optional(),
+            toYear: z.number().min(2020).max(2100).optional(),
+        }).optional())
+        .query(async ({ ctx, input }) => {
+            return await SalaryService.getMyPaybook(ctx.profile.id, input)
         }),
 
     // ==========================================

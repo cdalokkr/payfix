@@ -1483,25 +1483,23 @@ export class SalaryService {
         return updated
     }
 
-    /** Get salary passbook/paybook for an employee (self-service) */
-    static async getMyPaybook(profileId: string) {
-        const summaries = await db.query.monthlyAttendanceSummary.findMany({
-            where: and(
-                eq(monthlyAttendanceSummary.profile_id, profileId),
-                eq(monthlyAttendanceSummary.status, 'payslip_generated')
-            ),
-            with: {
-                payments: {
-                    orderBy: [desc(salaryPayments.pay_date), desc(salaryPayments.created_at)]
-                }
-            },
-            orderBy: [
-                desc(monthlyAttendanceSummary.year),
-                desc(monthlyAttendanceSummary.month)
-            ],
+    /** Get salary passbook/paybook for an employee (self-service, identical ledger to admin Salary Book) */
+    static async getMyPaybook(
+        profileId: string,
+        filters?: {
+            fromMonth?: number
+            fromYear?: number
+            toMonth?: number
+            toYear?: number
+        }
+    ) {
+        return await this.getSalaryBook({
+            profileId,
+            fromMonth: filters?.fromMonth,
+            fromYear: filters?.fromYear,
+            toMonth: filters?.toMonth,
+            toYear: filters?.toYear,
         })
-
-        return summaries
     }
 
     // ==========================================
