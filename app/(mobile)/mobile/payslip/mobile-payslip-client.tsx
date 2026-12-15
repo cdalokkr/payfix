@@ -848,45 +848,71 @@ export function MobilePayslipClient({ profile }: { profile: any }) {
                                         : "text-emerald-600 dark:text-emerald-400"
 
                                     return (
-                                        <div className="flex-none bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl px-3 py-2 shadow-sm space-y-1.5">
-                                            <div className="flex items-center justify-between gap-2">
-                                                <div className="min-w-0">
-                                                    <div className="flex items-center gap-1 text-[9px] font-bold uppercase tracking-wider text-slate-500">
+                                        <div className="flex-none bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl px-2.5 py-2 shadow-sm space-y-1.5">
+                                            {/* Row 1: Amount Due & Net Earn */}
+                                            <div className="grid grid-cols-2 gap-1.5">
+                                                <div className="bg-amber-50/70 dark:bg-amber-500/10 border border-amber-200/50 dark:border-amber-500/20 rounded-xl px-2.5 py-1.5">
+                                                    <div className="flex items-center gap-1 text-[9px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                                                         <Wallet className="w-3 h-3 text-amber-500 shrink-0" />
                                                         <span className="truncate">{dueLabel}</span>
                                                     </div>
-                                                    <div className={`text-lg font-black tabular-nums leading-tight ${dueColor}`}>
+                                                    <div className={`text-sm font-black tabular-nums leading-tight mt-0.5 ${dueColor}`}>
                                                         {formatPassbookCurr(dueBal)}
                                                     </div>
                                                 </div>
 
-                                                <div className="grid grid-cols-3 gap-1.5 shrink-0 text-right">
-                                                    <div className="bg-emerald-50/70 dark:bg-emerald-500/10 rounded-lg px-2 py-1">
-                                                        <div className="text-[8px] font-bold uppercase text-emerald-700/70 dark:text-emerald-400/70">Net Earn</div>
-                                                        <div className="text-[11px] font-black tabular-nums text-emerald-600 dark:text-emerald-400 leading-tight">
-                                                            {formatPassbookCurr(s.totalNetEarning)}
-                                                        </div>
+                                                <div className="bg-emerald-50/70 dark:bg-emerald-500/10 border border-emerald-200/50 dark:border-emerald-500/20 rounded-xl px-2.5 py-1.5">
+                                                    <div className="flex items-center gap-1 text-[9px] font-bold uppercase tracking-wider text-emerald-700/80 dark:text-emerald-400/80">
+                                                        <TrendingUp className="w-3 h-3 text-emerald-500 shrink-0" />
+                                                        <span className="truncate">Total Net Earn</span>
                                                     </div>
-                                                    <div className="bg-blue-50/70 dark:bg-blue-500/10 rounded-lg px-2 py-1">
-                                                        <div className="text-[8px] font-bold uppercase text-blue-700/70 dark:text-blue-400/70">Paid</div>
-                                                        <div className="text-[11px] font-black tabular-nums text-blue-600 dark:text-blue-400 leading-tight">
-                                                            {formatPassbookCurr(s.totalPaid)}
-                                                        </div>
-                                                    </div>
-                                                    <div className="bg-indigo-50/70 dark:bg-indigo-500/10 rounded-lg px-2 py-1">
-                                                        <div className="text-[8px] font-bold uppercase text-indigo-700/70 dark:text-indigo-400/70">Advances</div>
-                                                        <div className="text-[11px] font-black tabular-nums text-indigo-600 dark:text-indigo-400 leading-tight">
-                                                            {formatPassbookCurr(s.totalAdvancesTaken)}
-                                                        </div>
+                                                    <div className="text-sm font-black tabular-nums text-emerald-600 dark:text-emerald-400 leading-tight mt-0.5">
+                                                        {formatPassbookCurr(s.totalNetEarning)}
                                                     </div>
                                                 </div>
                                             </div>
 
-                                            <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 pt-1 border-t border-slate-100 dark:border-slate-800 text-[10px] text-slate-500">
-                                                <span>Gross <strong className="tabular-nums text-slate-800 dark:text-slate-200">{formatPassbookCurr(s.totalGrossEarning)}</strong></span>
-                                                <span>Ded <strong className="tabular-nums text-rose-500">{formatPassbookCurr(s.totalDeductions)}</strong></span>
-                                                <span>Recov <strong className="tabular-nums text-amber-500">{formatPassbookCurr(s.totalAdvanceRecovered)}</strong></span>
-                                                <span>Pend/CF <strong className={`tabular-nums ${s.pendingAdvanceBalance > 0 ? "text-rose-500" : "text-emerald-500"}`}>{formatPassbookCurr(s.pendingAdvanceBalance)}</strong></span>
+                                            {/* Row 2: Total Paid & Advances */}
+                                            <div className="grid grid-cols-2 gap-1.5">
+                                                <div className="bg-blue-50/70 dark:bg-blue-500/10 border border-blue-200/50 dark:border-blue-500/20 rounded-xl px-2.5 py-1.5 flex items-center justify-between gap-1">
+                                                    <span className="text-[9px] font-bold uppercase tracking-wider text-blue-700/80 dark:text-blue-400/80">Paid</span>
+                                                    <span className="text-xs font-black tabular-nums text-blue-600 dark:text-blue-400">
+                                                        {formatPassbookCurr(s.totalPaid)}
+                                                    </span>
+                                                </div>
+
+                                                <div className="bg-indigo-50/70 dark:bg-indigo-500/10 border border-indigo-200/50 dark:border-indigo-500/20 rounded-xl px-2.5 py-1.5 flex items-center justify-between gap-1">
+                                                    <span className="text-[9px] font-bold uppercase tracking-wider text-indigo-700/80 dark:text-indigo-400/80">Advances</span>
+                                                    <span className="text-xs font-black tabular-nums text-indigo-600 dark:text-indigo-400">
+                                                        {formatPassbookCurr(s.totalAdvancesTaken)}
+                                                    </span>
+                                                </div>
+                                            </div>
+
+                                            {/* Row 3 & Row 4: Gross / Ded and Recov / Pend/CF */}
+                                            <div className="pt-1 border-t border-slate-100 dark:border-slate-800 space-y-0.5 text-[10px] text-slate-500">
+                                                <div className="grid grid-cols-2 gap-3">
+                                                    <div className="flex items-center justify-between gap-1">
+                                                        <span>Gross</span>
+                                                        <strong className="tabular-nums text-slate-800 dark:text-slate-200">{formatPassbookCurr(s.totalGrossEarning)}</strong>
+                                                    </div>
+                                                    <div className="flex items-center justify-between gap-1">
+                                                        <span>Ded</span>
+                                                        <strong className="tabular-nums text-rose-500">{formatPassbookCurr(s.totalDeductions)}</strong>
+                                                    </div>
+                                                </div>
+                                                <div className="grid grid-cols-2 gap-3">
+                                                    <div className="flex items-center justify-between gap-1">
+                                                        <span>Recov</span>
+                                                        <strong className="tabular-nums text-amber-500">{formatPassbookCurr(s.totalAdvanceRecovered)}</strong>
+                                                    </div>
+                                                    <div className="flex items-center justify-between gap-1">
+                                                        <span>Pend/CF</span>
+                                                        <strong className={`tabular-nums ${s.pendingAdvanceBalance > 0 ? "text-rose-500" : "text-emerald-500"}`}>
+                                                            {formatPassbookCurr(s.pendingAdvanceBalance)}
+                                                        </strong>
+                                                    </div>
+                                                </div>
                                             </div>
                                         </div>
                                     )
