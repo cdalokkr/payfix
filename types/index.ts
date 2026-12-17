@@ -29,6 +29,7 @@ export interface Profile {
   last_name?: string | null
   mobile_no?: string | null
   date_of_birth?: string | null
+  joining_date?: string | null
   sex?: string | null
   status: 'active' | 'deactive' | 'deleted' | null
   created_at: string | null

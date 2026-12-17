@@ -193,6 +193,7 @@ export function ModernAddUserForm({
     confirmPassword: "",
     mobileNo: editingUser?.mobile_no || "",
     dateOfBirth: editingUser?.date_of_birth || "",
+    joiningDate: editingUser?.joining_date ? String(editingUser.joining_date).slice(0, 10) : "",
     sex: getValidSex(editingUser?.sex),
     role: (editingUser?.role as "admin" | "moderator" | "employee") || "employee",
     designationId: editingUser?.designation_id || "",
@@ -206,6 +207,7 @@ export function ModernAddUserForm({
     confirmPassword: "",
     mobileNo: "",
     dateOfBirth: "",
+    joiningDate: "",
     sex: "" as const,
     role: "employee",
     designationId: "",
@@ -237,6 +239,7 @@ export function ModernAddUserForm({
         email: editingUser?.email || "",
         mobileNo: editingUser?.mobile_no || "",
         dateOfBirth: editingUser?.date_of_birth || "",
+        joiningDate: editingUser?.joining_date ? String(editingUser.joining_date).slice(0, 10) : "",
         sex: getValidSex(editingUser?.sex),
         role: (editingUser?.role as "admin" | "moderator" | "employee") || "employee",
         designationId: editingUser?.designation_id || "",
@@ -592,6 +595,7 @@ export function ModernAddUserForm({
           email: data.email,
           mobileNo: data.mobileNo ?? '',
           dateOfBirth: data.dateOfBirth,
+          joiningDate: data.joiningDate?.trim() || '',
           sex: data.sex as "male" | "female",
         }
 
@@ -602,6 +606,7 @@ export function ModernAddUserForm({
           // Use admin mutation for other users
           await updateUserMutation.mutateAsync({
             ...editData,
+            joiningDate: data.joiningDate?.trim() || "",
             userId: editingUser.id,
             role: data.role as "admin" | "moderator" | "employee",
             designationId: (data.designationId as string) || null,
@@ -620,6 +625,7 @@ export function ModernAddUserForm({
           confirmPassword: data.confirmPassword!,
           mobileNo: data.mobileNo ?? '',
           dateOfBirth: data.dateOfBirth,
+          joiningDate: data.joiningDate?.trim() || '',
           sex: data.sex as "male" | "female",
           role: data.role as "admin" | "moderator" | "employee",
           designationId: data.designationId as string, // Added designationId

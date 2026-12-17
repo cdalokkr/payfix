@@ -107,6 +107,13 @@ export const createUserSchema = z.object({
       const age = now.getFullYear() - date.getFullYear()
       return date <= now && age >= 13 && age <= 120
     }, { message: 'Please enter a valid date of birth (13-120 years old)' }),
+  joiningDate: z.string()
+    .refine((val) => !val || /^\d{4}-\d{2}-\d{2}$/.test(val), {
+      message: 'Please enter a valid joining date',
+    })
+    .optional()
+    .or(z.literal(''))
+    .nullable(),
   role: z.enum(['admin', 'moderator', 'employee'], {
     message: 'Select User Role'
   }),
@@ -143,6 +150,13 @@ export const editUserSchema = z.object({
       const age = now.getFullYear() - date.getFullYear()
       return date <= now && age >= 13 && age <= 120
     }, { message: 'Please enter a valid date of birth (13-120 years old)' }),
+  joiningDate: z.string()
+    .refine((val) => !val || /^\d{4}-\d{2}-\d{2}$/.test(val), {
+      message: 'Please enter a valid joining date',
+    })
+    .optional()
+    .or(z.literal(''))
+    .nullable(),
   role: z.enum(['admin', 'moderator', 'employee'], {
     message: 'Select User Role'
   }),

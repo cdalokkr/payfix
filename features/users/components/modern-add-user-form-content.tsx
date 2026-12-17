@@ -42,6 +42,7 @@ export type UserFormValues = {
     email: string
     mobileNo?: string | null
     dateOfBirth: string
+    joiningDate?: string | null
     sex: "male" | "female" | ""
     role: "admin" | "moderator" | "employee" | ""
     designationId?: string | null
@@ -608,6 +609,31 @@ export const FormContent = memo(function FormContent({
                                                 )
                                             }}
                                         />
+
+                                        {!isProfileMode && (
+                                            <Controller
+                                                name="joiningDate"
+                                                control={control}
+                                                render={({ field, fieldState }) => (
+                                                    <Field data-invalid={fieldState.invalid}>
+                                                        <FieldLabel htmlFor="joiningDate">Joining Date</FieldLabel>
+                                                        <Input
+                                                            id="joiningDate"
+                                                            type="date"
+                                                            className={cn(fieldState.invalid && "border-destructive")}
+                                                            {...field}
+                                                            value={field.value || ""}
+                                                        />
+                                                        <p className="text-[11px] text-muted-foreground mt-1">
+                                                            Salary &amp; attendance accrue from this date onward
+                                                        </p>
+                                                        {fieldState.invalid && fieldState.error && (
+                                                            <FieldError errors={[fieldState.error]} className="mt-1" />
+                                                        )}
+                                                    </Field>
+                                                )}
+                                            />
+                                        )}
                                     </div>
                                 </AccordionContent>
                             </AccordionItem>

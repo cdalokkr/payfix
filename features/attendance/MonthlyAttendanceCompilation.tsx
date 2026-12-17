@@ -553,11 +553,16 @@ export function MonthlyAttendanceCompilation({ basePath }: { basePath: string })
                                             )}
                                             <div className="flex flex-col">
                                                 <span className="font-semibold text-sm">{s.profile?.full_name || s.profile?.email}</span>
-                                                <div className="flex items-center gap-1.5 mt-0.5">
+                                                <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
                                                     <span className="text-[11px] text-muted-foreground">
                                                         {s.profile?.designation?.name || '—'}
                                                     </span>
                                                     {roleBadge(s.profile?.role || 'employee')}
+                                                    {Number((s.salary_breakdown as any)?.pre_joining_days) > 0 && (
+                                                        <span className="text-[10px] text-amber-600 dark:text-amber-400 font-medium">
+                                                            • Pre-Join: {(s.salary_breakdown as any).pre_joining_days}d
+                                                        </span>
+                                                    )}
                                                 </div>
                                             </div>
                                         </div>
@@ -660,9 +665,16 @@ export function MonthlyAttendanceCompilation({ basePath }: { basePath: string })
                                                 </td>
                                                 <td className="p-3 text-center text-muted-foreground text-xs">{index + 1}</td>
                                                 <td className="p-3">
-                                                    <div className="flex items-center gap-2">
-                                                        <span className="font-medium">{s.profile?.full_name || s.profile?.email}</span>
-                                                        {roleBadge(s.profile?.role || 'employee')}
+                                                    <div className="flex flex-col gap-0.5">
+                                                        <div className="flex items-center gap-2">
+                                                            <span className="font-medium">{s.profile?.full_name || s.profile?.email}</span>
+                                                            {roleBadge(s.profile?.role || 'employee')}
+                                                        </div>
+                                                        {Number((s.salary_breakdown as any)?.pre_joining_days) > 0 && (
+                                                            <span className="text-[10px] text-amber-600 dark:text-amber-400 font-medium">
+                                                                Pre-Join Excluded: {(s.salary_breakdown as any).pre_joining_days}d
+                                                            </span>
+                                                        )}
                                                     </div>
                                                 </td>
                                                 <td className="p-3 text-muted-foreground text-xs">

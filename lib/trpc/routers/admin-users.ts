@@ -233,6 +233,13 @@ export const adminUsersRouter = router({
           }, { message: 'Please enter a valid date of birth (13-120 years old)' })
           .optional()
           .or(z.literal('')),
+        joiningDate: z.string()
+          .refine((val) => !val || /^\d{4}-\d{2}-\d{2}$/.test(val), {
+            message: 'Please enter a valid joining date',
+          })
+          .optional()
+          .or(z.literal(''))
+          .nullable(),
         role: z.enum(['admin', 'moderator', 'employee']),
         allowedModules: z.array(z.string()).optional(),
         designationId: z.string().uuid().nullable().optional(),
@@ -261,6 +268,7 @@ export const adminUsersRouter = router({
           last_name: true,
           mobile_no: true,
           date_of_birth: true,
+          joining_date: true,
           role: true,
           designation_id: true,
         }
@@ -289,6 +297,7 @@ export const adminUsersRouter = router({
         email: input.email,
         mobile_no: input.mobileNo ?? '',
         date_of_birth: input.dateOfBirth ?? '',
+        ...(input.joiningDate !== undefined ? { joining_date: input.joiningDate?.trim() || null } : {}),
         sex: input.sex,
         role: input.role,
         designation_id: input.designationId,
@@ -312,6 +321,9 @@ export const adminUsersRouter = router({
       if (currentProfile.first_name !== input.firstName) changedFieldsFriendly.push({ name: 'First Name', value: input.firstName })
       if (currentProfile.email !== input.email) changedFieldsFriendly.push({ name: 'Email', value: input.email })
       if (currentProfile.role !== input.role) changedFieldsFriendly.push({ name: 'Role', value: input.role })
+      if (input.joiningDate !== undefined && (currentProfile.joining_date || null) !== (input.joiningDate?.trim() || null)) {
+        changedFieldsFriendly.push({ name: 'Joining Date', value: input.joiningDate?.trim() || 'Cleared' })
+      }
 
       await ctx.db.insert(activities).values({
         user_id: ctx.profile.id,
@@ -342,6 +354,7 @@ export const adminUsersRouter = router({
         lastName: z.string().optional(),
         mobileNo: z.string().optional(),
         dateOfBirth: z.string().optional(),
+        joiningDate: z.string().optional().nullable(),
         sex: z.enum(['male', 'female']).optional(),
       })
     )
@@ -354,6 +367,7 @@ export const adminUsersRouter = router({
       if (input.lastName !== undefined) updateData.last_name = input.lastName
       if (input.mobileNo !== undefined) updateData.mobile_no = input.mobileNo
       if (input.dateOfBirth !== undefined) updateData.date_of_birth = input.dateOfBirth
+      if (input.joiningDate !== undefined) updateData.joining_date = input.joiningDate?.trim() || null
       if (input.sex !== undefined) updateData.sex = input.sex
 
       const [data] = await ctx.db
@@ -476,6 +490,7 @@ export const adminUsersRouter = router({
         full_name: fullName,
         mobile_no: input.mobileNo,
         date_of_birth: input.dateOfBirth,
+        joining_date: input.joiningDate?.trim() || null,
         sex: input.sex,
         role: input.role,
         designation_id: input.designationId,

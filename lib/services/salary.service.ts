@@ -39,6 +39,7 @@ export class SalaryService {
         effectiveFromMonth,
         effectiveFromYear,
         changeReason,
+        joiningDate,
         createdBy,
     }: {
         profileId: string
@@ -53,8 +54,16 @@ export class SalaryService {
         effectiveFromMonth: number
         effectiveFromYear: number
         changeReason?: string
+        joiningDate?: string | null
         createdBy: string
     }) {
+        if (joiningDate !== undefined) {
+            await db.update(profiles).set({
+                joining_date: joiningDate?.trim() || null,
+                updated_at: new Date(),
+            }).where(eq(profiles.id, profileId))
+        }
+
         // Deactivate current active record and set its effective_to
         const currentActive = await db.query.employeeSalarySetup.findFirst({
             where: and(
@@ -112,6 +121,7 @@ export class SalaryService {
                 avatar_url: true,
                 role: true,
                 mobile_no: true,
+                joining_date: true,
             },
             with: {
                 designation: {
@@ -148,6 +158,7 @@ export class SalaryService {
         absentDays,
         halfDays,
         extraDays,
+        preJoiningDays = 0,
         multiplier,
         advances,
     }: {
@@ -164,6 +175,7 @@ export class SalaryService {
         absentDays: number
         halfDays: number
         extraDays: number
+        preJoiningDays?: number
         multiplier: number
         advances: Array<{ amount: string | number | null; particulars: string | null }>
     }) {
@@ -180,16 +192,22 @@ export class SalaryService {
         const absentDaysVal = absentDays || 0
         const halfDaysVal = halfDays || 0
         const extraDaysVal = extraDays || 0
+        const preJoiningDaysVal = Math.max(0, Math.min(preJoiningDays || 0, totalWorkingDaysVal))
 
-        // Pro-rate absence deduction
+        // Pro-rate absence & pre-joining deductions (pre-joining days are strictly 1x calendar days)
         const perDayRate = grossSalary / totalWorkingDaysVal
         const extraDayPayment = extraDaysVal * perDayRate
         const absentDeductionVal = absentDaysVal * multiplier * perDayRate
         const halfDayDeductionVal = halfDaysVal * 0.5 * perDayRate
+        const preJoiningDeductionVal = preJoiningDaysVal * perDayRate
         const leaveDeductionVal = 0
-        const absenceDeduction = absentDeductionVal + halfDayDeductionVal
+        const absenceDeduction = absentDeductionVal + halfDayDeductionVal + preJoiningDeductionVal
 
-        const netSalary = grossSalary + extraDayPayment - absenceDeduction - otherDeductions
+        const isEntireMonthPreJoining = preJoiningDaysVal >= totalWorkingDaysVal && extraDaysVal === 0
+        const effectiveOtherDeductions = isEntireMonthPreJoining ? 0 : otherDeductions
+        const netSalary = isEntireMonthPreJoining
+            ? 0
+            : grossSalary + extraDayPayment - absenceDeduction - effectiveOtherDeductions
 
         let carryForwardRecovery = 0
         let regularAdvanceRecovery = 0
@@ -230,14 +248,16 @@ export class SalaryService {
                 absent_days: absentDaysVal,
                 half_days: halfDaysVal,
                 extra_days: extraDaysVal,
+                pre_joining_days: preJoiningDaysVal,
                 extra_day_payment: Number(extraDayPayment.toFixed(2)),
                 absent_deduction_multiplier: multiplier,
                 per_day_rate: Number(perDayRate.toFixed(2)),
                 absence_deduction: Number(absenceDeduction.toFixed(2)),
                 absent_deduction: Number(absentDeductionVal.toFixed(2)),
                 half_day_deduction: Number(halfDayDeductionVal.toFixed(2)),
+                pre_joining_deduction: Number(preJoiningDeductionVal.toFixed(2)),
                 leave_deduction: Number(leaveDeductionVal.toFixed(2)),
-                other_deductions: otherDeductions,
+                other_deductions: effectiveOtherDeductions,
                 net_salary: Number(netSalary.toFixed(2)),
                 advance_recovery: Number(regularAdvanceRecovery.toFixed(2)),
                 carry_forward_recovery: Number(carryForwardRecovery.toFixed(2)),
@@ -721,6 +741,8 @@ export class SalaryService {
             totalWorkingHours: number
             totalExtraHours: number
             extraDays: number
+            preJoiningDays?: number
+            joiningDate?: string | null
             source?: string
         },
         tx?: any
@@ -740,6 +762,8 @@ export class SalaryService {
                 salary_breakdown: {
                     ...currentBD,
                     extra_days: metrics.extraDays || 0,
+                    pre_joining_days: metrics.preJoiningDays || 0,
+                    joining_date: metrics.joiningDate ?? null,
                     source: metrics.source || currentBD.source || 'compiled'
                 },
                 updated_at: new Date(),
@@ -772,6 +796,7 @@ export class SalaryService {
 
             if (!salarySetup) {
                 // Skip/fallback if no setup
+                const currentBD = (existingSummary.salary_breakdown as Record<string, any>) || {}
                 const [updated] = await client.update(monthlyAttendanceSummary).set({
                     total_working_days: metrics.totalWorkingDays,
                     total_present_days: metrics.presentDays,
@@ -780,6 +805,13 @@ export class SalaryService {
                     total_leaves: metrics.leaveDays,
                     total_working_hours: metrics.totalWorkingHours.toFixed(2),
                     total_extra_hours: metrics.totalExtraHours.toFixed(2),
+                    salary_breakdown: {
+                        ...currentBD,
+                        extra_days: metrics.extraDays || 0,
+                        pre_joining_days: metrics.preJoiningDays || 0,
+                        joining_date: metrics.joiningDate ?? null,
+                        source: metrics.source || currentBD.source || 'compiled',
+                    },
                     updated_at: new Date(),
                 }).where(eq(monthlyAttendanceSummary.id, existingSummary.id)).returning()
                 return updated
@@ -833,6 +865,8 @@ export class SalaryService {
             totalWorkingHours: number
             totalExtraHours: number
             extraDays: number
+            preJoiningDays?: number
+            joiningDate?: string | null
             source?: string
         }
         resetPaymentFields?: boolean
@@ -847,6 +881,10 @@ export class SalaryService {
         const absentDays = metricsOverride ? metricsOverride.absentDays : (summary.total_absent_days || 0)
         const halfDays = metricsOverride ? metricsOverride.halfDays : (summary.total_half_days || 0)
         const extraDays = metricsOverride ? (metricsOverride.extraDays || 0) : (existingBD?.extra_days || 0)
+        const preJoiningDays = metricsOverride ? (metricsOverride.preJoiningDays || 0) : Number(existingBD?.pre_joining_days || 0)
+        const joiningDateValue = metricsOverride?.joiningDate !== undefined
+            ? metricsOverride.joiningDate
+            : (existingBD?.joining_date ?? null)
 
         const lastDay = new Date(summary.year, summary.month, 0).getDate()
         const endDate = `${summary.year}-${String(summary.month).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`
@@ -946,6 +984,7 @@ export class SalaryService {
             absentDays,
             halfDays,
             extraDays,
+            preJoiningDays,
             multiplier,
             advances: advancesList,
         })
@@ -953,6 +992,7 @@ export class SalaryService {
         const sourceValue = metricsOverride?.source || existingBD?.source
         const salaryBreakdown = {
             ...calc.salaryBreakdownBase,
+            ...(joiningDateValue ? { joining_date: joiningDateValue } : {}),
             ...(sourceValue ? { source: sourceValue } : {}),
         }
 
@@ -1116,7 +1156,7 @@ export class SalaryService {
             where: profileId
                 ? eq(profiles.id, profileId)
                 : eq(profiles.status, 'active'),
-            columns: { id: true, full_name: true, email: true }
+            columns: { id: true, full_name: true, email: true, joining_date: true }
         })
 
         const employeeIds = employees.map(e => e.id)
@@ -1200,17 +1240,73 @@ export class SalaryService {
                 }
             }
 
-            // Filter attendance records in memory
-            const records = allAttendanceRecords.filter(r => r.profile_id === employee.id)
+            const joiningDate = employee.joining_date ? String(employee.joining_date).slice(0, 10) : null
+
+            // Do not create new draft summaries for months strictly before an employee's joining date
+            if (joiningDate && joiningDate > endDate) {
+                if (!profileId && !existingSummary) {
+                    continue
+                }
+
+                if (existingSummary) {
+                    const updated = await this.updateAndRecalculateSummary(existingSummary, {
+                        totalWorkingDays,
+                        presentDays: 0,
+                        halfDays: 0,
+                        absentDays: 0,
+                        leaveDays: 0,
+                        totalWorkingHours: 0,
+                        totalExtraHours: 0,
+                        extraDays: 0,
+                        preJoiningDays: totalWorkingDays,
+                        joiningDate,
+                        source: 'compiled',
+                    })
+                    results.push(updated)
+                } else {
+                    const [newSummary] = await db.insert(monthlyAttendanceSummary).values({
+                        profile_id: employee.id,
+                        month,
+                        year,
+                        total_working_days: totalWorkingDays,
+                        total_present_days: 0,
+                        total_absent_days: 0,
+                        total_half_days: 0,
+                        total_leaves: 0,
+                        total_working_hours: '0.00',
+                        total_extra_hours: '0.00',
+                        salary_breakdown: {
+                            extra_days: 0,
+                            pre_joining_days: totalWorkingDays,
+                            joining_date: joiningDate,
+                            source: 'compiled',
+                        },
+                        status: 'draft',
+                    }).returning()
+                    results.push(newSummary)
+                }
+                continue
+            }
+
+            const isMidMonthJoin = Boolean(joiningDate && joiningDate > startDate && joiningDate <= endDate)
+            const firstEmployedDay = isMidMonthJoin && joiningDate ? Number(joiningDate.split('-')[2]) : 1
+            const preJoiningDays = isMidMonthJoin ? Math.max(0, firstEmployedDay - 1) : 0
+            const effectiveMonthStart = isMidMonthJoin && joiningDate ? joiningDate : startDate
+
+            // Filter attendance records in memory (strictly on/after joining date when set)
+            const records = allAttendanceRecords.filter(
+                r => r.profile_id === employee.id && r.date >= effectiveMonthStart
+            )
 
             // Filter approved leaves in memory
             const employeeLeaves = allLeaves.filter(l => l.profile_id === employee.id)
 
-            // Count leave days within this month
+            // Count leave days within the employed portion of this month
             let leaveDays = 0
             for (const leave of employeeLeaves) {
-                const effStart = leave.start_date < startDate ? startDate : leave.start_date
+                const effStart = leave.start_date < effectiveMonthStart ? effectiveMonthStart : leave.start_date
                 const effEnd = leave.end_date > endDate ? endDate : leave.end_date
+                if (effStart > effEnd) continue
 
                 const [sY, sM, sD] = effStart.split('-').map(Number)
                 const [eY, eM, eD] = effEnd.split('-').map(Number)
@@ -1303,9 +1399,9 @@ export class SalaryService {
 
             const explicitAbsents = records.filter(r => isRowMarkedAbsent(r)).length
             
-            // Count inferred absents on required working days that have no attendance record AND no leave record
+            // Count inferred absents on required working days (from employed start day onward) that have no attendance record AND no leave record
             let inferredAbsents = 0
-            for (let d = 1; d <= lastDay; d++) {
+            for (let d = firstEmployedDay; d <= lastDay; d++) {
                 const dateStr = `${year}-${String(month).padStart(2, '0')}-${String(d).padStart(2, '0')}`
                 const dateObj = new Date(year, month - 1, d)
                 const dayOfWeek = dateObj.getDay()
@@ -1345,6 +1441,8 @@ export class SalaryService {
                         totalWorkingHours,
                         totalExtraHours,
                         extraDays,
+                        preJoiningDays,
+                        joiningDate,
                         source: 'compiled'
                     })
                     results.push(updated)
@@ -1363,7 +1461,12 @@ export class SalaryService {
                     total_leaves: Math.round(leaveDays),
                     total_working_hours: totalWorkingHours.toFixed(2),
                     total_extra_hours: totalExtraHours.toFixed(2),
-                    salary_breakdown: { extra_days: extraDays, source: 'compiled' },
+                    salary_breakdown: {
+                        extra_days: extraDays,
+                        pre_joining_days: preJoiningDays,
+                        joining_date: joiningDate,
+                        source: 'compiled',
+                    },
                     status: 'draft',
                 }).returning()
                 results.push(newSummary)
@@ -1384,7 +1487,7 @@ export class SalaryService {
                 ),
                 with: {
                     profile: {
-                        columns: { id: true, full_name: true, email: true, role: true },
+                        columns: { id: true, full_name: true, email: true, role: true, joining_date: true },
                         with: {
                             designation: {
                                 columns: { name: true }
@@ -1499,11 +1602,22 @@ export class SalaryService {
                         (!s.payments || s.payments.length === 0)
                     const hasAdvanceMismatch = isUnpaidGenerated &&
                         Math.abs((adjustedSumByProfile.get(s.profile_id) || 0) - (Number(s.advance_recovery) || 0)) > 0.01
+                    const empJoinDate = (s.profile as any)?.joining_date ? String((s.profile as any).joining_date).slice(0, 10) : null
+                    const bdJoinDate = (s.salary_breakdown as any)?.joining_date ? String((s.salary_breakdown as any).joining_date).slice(0, 10) : null
+                    const hasJoiningDateChange = Boolean(
+                        (empJoinDate && empJoinDate > startDate && bdJoinDate !== empJoinDate) ||
+                        (bdJoinDate && bdJoinDate > startDate && bdJoinDate !== empJoinDate)
+                    )
 
                     if (hasAdvanceMismatch) {
                         staleMap.set(s.profile_id, {
                             needs_recompile: true,
                             recompile_reason: 'Adjusted advances were modified or deleted after payslip generation'
+                        })
+                    } else if (hasJoiningDateChange) {
+                        staleMap.set(s.profile_id, {
+                            needs_recompile: true,
+                            recompile_reason: 'Joining date changed after compilation'
                         })
                     } else if (hasRecentAttendance && hasRecentLeaves) {
                         staleMap.set(s.profile_id, {

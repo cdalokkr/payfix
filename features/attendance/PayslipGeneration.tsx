@@ -278,6 +278,9 @@ export function PayslipGeneration({ basePath }: { basePath: string }) {
                     amount: breakdown.absent_deduction 
                 },
                 { label: 'Half Day Deduction', amount: breakdown.half_day_deduction },
+                ...(Number(breakdown.pre_joining_deduction) > 0
+                    ? [{ label: `Pre-Joining Ded. (${breakdown.pre_joining_days || 0}d)`, amount: breakdown.pre_joining_deduction }]
+                    : []),
               ]
             : [
                 { label: 'Absence Deduction', amount: breakdown.absence_deduction }

@@ -73,6 +73,43 @@ describe('SalaryService.calculatePayslipAmounts', () => {
         expect(result.salaryBreakdownBase.carry_forward).toBe(0)
         expect(result.isNegative).toBe(false)
     })
+
+    it('deducts pre-joining calendar days at 1x rate including Sundays and holidays (Ragini Nov 2026)', () => {
+        const result = SalaryService.calculatePayslipAmounts({
+            salarySetup: baseSetup(8000),
+            totalWorkingDays: 30,
+            absentDays: 0,
+            halfDays: 0,
+            extraDays: 0,
+            preJoiningDays: 9,
+            multiplier: 2, // Even with 2x absence penalty, pre-joining days are strictly 1x pro-rata
+            advances: [],
+        })
+
+        expect(result.salaryBreakdownBase.pre_joining_days).toBe(9)
+        expect(result.salaryBreakdownBase.pre_joining_deduction).toBe(2400)
+        expect(result.salaryBreakdownBase.absence_deduction).toBe(2400)
+        expect(result.salaryBreakdownBase.net_salary).toBe(5600)
+        expect(result.salaryBreakdownBase.take_home).toBe(5600)
+    })
+
+    it('returns zero net salary and waives fixed deductions when entire month is pre-joining', () => {
+        const result = SalaryService.calculatePayslipAmounts({
+            salarySetup: { ...baseSetup(8000), other_deductions: 500 },
+            totalWorkingDays: 31,
+            absentDays: 0,
+            halfDays: 0,
+            extraDays: 0,
+            preJoiningDays: 31,
+            multiplier: 1,
+            advances: [],
+        })
+
+        expect(result.salaryBreakdownBase.pre_joining_days).toBe(31)
+        expect(result.salaryBreakdownBase.other_deductions).toBe(0)
+        expect(result.salaryBreakdownBase.net_salary).toBe(0)
+        expect(result.salaryBreakdownBase.take_home).toBe(0)
+    })
 })
 
 describe('SalaryService.applyPayslipCalculation out-of-order & cascade behavior', () => {
@@ -999,6 +1036,97 @@ describe('SalaryService compilation safeguards', () => {
             amount: '896.77',
             status: 'pending',
             particulars: 'Salary deficit carry-forward from May 2026 payslip',
+        })
+    })
+})
+
+describe('SalaryService.compileMonthlyAttendance joining_date exclusion', () => {
+    const originalDb = { ...db }
+
+    afterEach(() => {
+        Object.assign(db, originalDb)
+        jest.restoreAllMocks()
+    })
+
+    it('excludes all days strictly before joining_date including weekly offs and holidays, and skips full pre-joining months on bulk compile', async () => {
+        const insertedValues: any[] = []
+        const raginiPresentDates = [
+            '2026-11-10', '2026-11-11', '2026-11-12', '2026-11-13', '2026-11-14',
+            '2026-11-16', '2026-11-17', '2026-11-18', '2026-11-19', '2026-11-20', '2026-11-21',
+            '2026-11-23', '2026-11-24', '2026-11-25', '2026-11-26', '2026-11-27', '2026-11-28',
+            '2026-11-30',
+        ]
+        const mockAttendance = [
+            // Suppose an accidental pre-joining absent row existed on Nov 5 — must be ignored
+            { profile_id: 'ragini-1', date: '2026-11-05', status: 'absent', check_in: null, check_out: null, working_hours: null, is_half_day: false, is_extra_day: false, remarks: 'System Generated (Absent)' },
+            ...raginiPresentDates.map(date => ({
+                profile_id: 'ragini-1',
+                date,
+                status: 'verified',
+                check_in: `${date}T04:30:00Z`,
+                check_out: `${date}T13:30:00Z`,
+                working_hours: '9.00',
+                is_half_day: false,
+                is_extra_day: false,
+                remarks: null,
+            })),
+        ]
+
+        ;(db as any).query = {
+            profiles: {
+                findMany: jest.fn().mockResolvedValue([
+                    { id: 'ragini-1', full_name: 'Ragini Yadav', email: 'raginirabindrakiran05@gmail.com', joining_date: '2026-11-10' },
+                ]),
+            },
+            officeClosures: {
+                findMany: jest.fn().mockResolvedValue([
+                    // Holiday before joining date must NOT reduce deduction / pay before joining
+                    { date: '2026-11-04', reason: 'Pre-joining Festival' },
+                ]),
+            },
+            attendance: {
+                findMany: jest.fn().mockResolvedValue(mockAttendance),
+            },
+            leaves: {
+                findMany: jest.fn().mockResolvedValue([
+                    // Leave before joining date must NOT count as paid leave
+                    { profile_id: 'ragini-1', start_date: '2026-11-02', end_date: '2026-11-03', status: 'approved', is_half_day: false },
+                ]),
+            },
+            monthlyAttendanceSummary: {
+                findMany: jest.fn().mockResolvedValue([]),
+            },
+        }
+        ;(db as any).insert = jest.fn().mockReturnValue({
+            values: jest.fn().mockImplementation((val: any) => {
+                insertedValues.push(val)
+                return {
+                    returning: jest.fn().mockResolvedValue([{ id: 'new-sum', ...val }]),
+                }
+            }),
+        })
+
+        // Bulk compile Oct 2026: Ragini joined 2026-11-10, so no Oct draft should be created
+        const octResults = await SalaryService.compileMonthlyAttendance(10, 2026)
+        expect(octResults).toHaveLength(0)
+
+        // Bulk compile Nov 2026: Nov 1-9 (7 weekdays/Sat + 2 Sundays + Nov 4 Holiday + Nov 2-3 Leave) => 9 pre-joining days, 0 absent, 18 present
+        const novResults = await SalaryService.compileMonthlyAttendance(11, 2026)
+        expect(novResults).toHaveLength(1)
+        expect(insertedValues[0]).toMatchObject({
+            profile_id: 'ragini-1',
+            month: 11,
+            year: 2026,
+            total_working_days: 30,
+            total_present_days: 18,
+            total_absent_days: 0,
+            total_half_days: 0,
+            total_leaves: 0,
+            salary_breakdown: expect.objectContaining({
+                pre_joining_days: 9,
+                joining_date: '2026-11-10',
+                extra_days: 0,
+            }),
         })
     })
 })

@@ -73,7 +73,8 @@ export class AttendanceService {
                     full_name: true,
                     role: true,
                     avatar_url: true,
-                    sex: true
+                    sex: true,
+                    joining_date: true,
                 },
                 with: {
                     designation: {
@@ -145,6 +146,10 @@ export class AttendanceService {
                         working_hours: actual.working_hours ? Number(actual.working_hours) : null
                     })
                 } else {
+                    const joinDate = (profile as any).joining_date ? String((profile as any).joining_date).slice(0, 10) : null
+                    if (joinDate && dateStr < joinDate) {
+                        continue
+                    }
                     const matchedLeave = leavesList.find(l => 
                         l.profile_id === profile.id && 
                         dateStr >= l.start_date && 

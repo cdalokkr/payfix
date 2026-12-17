@@ -250,6 +250,9 @@ export function MobilePayslipClient({ profile }: { profile: any }) {
                             amount: bd.absent_deduction 
                         },
                         { label: 'Half Day Deduction', amount: bd.half_day_deduction },
+                        ...(Number(bd.pre_joining_deduction) > 0
+                            ? [{ label: `Pre-Joining Ded. (${bd.pre_joining_days || 0}d)`, amount: bd.pre_joining_deduction }]
+                            : []),
                       ]
                     : [
                         { label: 'Absence Deduction', amount: bd.absence_deduction }
@@ -603,6 +606,9 @@ export function MobilePayslipClient({ profile }: { profile: any }) {
                                             ? [
                                                 { label: 'Absent Ded.', amount: bd.absent_deduction },
                                                 { label: 'Half Day Ded.', amount: bd.half_day_deduction },
+                                                ...(Number(bd.pre_joining_deduction) > 0
+                                                    ? [{ label: `Pre-Join (${bd.pre_joining_days || 0}d)`, amount: bd.pre_joining_deduction }]
+                                                    : []),
                                               ]
                                             : [
                                                 { label: 'Absence Ded.', amount: bd.absence_deduction }

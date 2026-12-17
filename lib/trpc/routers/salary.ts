@@ -75,6 +75,13 @@ export const salaryRouter = router({
             effectiveFromMonth: z.number().min(1).max(12),
             effectiveFromYear: z.number().min(2020).max(2100),
             changeReason: z.string().optional(),
+            joiningDate: z.string()
+                .refine((val) => !val || /^\d{4}-\d{2}-\d{2}$/.test(val), {
+                    message: 'Please enter a valid joining date',
+                })
+                .optional()
+                .or(z.literal(''))
+                .nullable(),
         }))
         .mutation(async ({ ctx, input }) => {
             return await SalaryService.upsertSalarySetup({
