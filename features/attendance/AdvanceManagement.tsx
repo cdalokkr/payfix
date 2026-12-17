@@ -31,7 +31,19 @@ import {
     CircleDollarSign,
     CheckCircle as CheckCircleIcon,
     WalletCards,
+    RefreshCw,
+    AlertTriangle,
+    Loader2,
 } from "lucide-react"
+import { useProfile } from "@/lib/context/profile-context"
+import {
+    Dialog,
+    DialogContent,
+    DialogDescription,
+    DialogFooter,
+    DialogHeader,
+    DialogTitle,
+} from "@/components/ui/dialog"
 import { DataTable } from "@/components/ui/data-table"
 import { DataTableColumnHeader } from "@/components/ui/data-table-column-header"
 import { ColumnDef } from "@tanstack/react-table"
@@ -93,14 +105,38 @@ const advanceSchema = z.object({
 
 type AdvanceFormValues = z.infer<typeof advanceSchema>
 
+const MONTHS = [
+    "January", "February", "March", "April", "May", "June",
+    "July", "August", "September", "October", "November", "December"
+]
+
 // ─── Component ─────────────────────────────────────────────────────────
 export function AdvanceManagement() {
+    const { profile } = useProfile()
+    const isAdminOrSuperAdmin =
+        (profile?.role as string | undefined) === 'admin' ||
+        (profile?.role as string | undefined) === 'super_admin'
+
+    const utils = trpc.useUtils()
+    const now = new Date()
+    let defaultRecompileMonth = now.getMonth()
+    let defaultRecompileYear = now.getFullYear()
+    if (defaultRecompileMonth === 0) {
+        defaultRecompileMonth = 12
+        defaultRecompileYear -= 1
+    }
+
     const [sheetOpen, setSheetOpen] = useState(false)
     const [deleteDialogOpen, setDeleteDialogOpen] = useState(false)
-    const [deleteId, setDeleteId] = useState<string>("")
+    const [deleteTarget, setDeleteTarget] = useState<any>(null)
     const [editingId, setEditingId] = useState<string | null>(null)
     const [searchQuery, setSearchQuery] = useState("")
     const [filterStatus, setFilterStatus] = useState<string>("all")
+    const [recompileDialogOpen, setRecompileDialogOpen] = useState(false)
+    const [recompileMonth, setRecompileMonth] = useState<number>(defaultRecompileMonth)
+    const [recompileYear, setRecompileYear] = useState<number>(defaultRecompileYear)
+    const [recompileProfileId, setRecompileProfileId] = useState<string>("all")
+    const [recompilingKey, setRecompilingKey] = useState<string | null>(null)
 
     // Role-based employee selection
     const [roleGroup, setRoleGroup] = useState<"staff" | "employee">("employee")
@@ -142,6 +178,27 @@ export function AdvanceManagement() {
     )
 
     const advances = advancesData?.advances || []
+
+    const { data: allStaff } = trpc.salary.getSalaryBookEmployees.useQuery(undefined, {
+        enabled: isAdminOrSuperAdmin,
+    })
+
+    const { data: pendingRecompiles, refetch: refetchPendingRecompiles } = trpc.salary.getPendingAdvanceRecompiles.useQuery(undefined, {
+        enabled: isAdminOrSuperAdmin,
+    })
+
+    const invalidateSalaryCaches = useCallback(async () => {
+        await Promise.all([
+            refetch(),
+            isAdminOrSuperAdmin ? refetchPendingRecompiles() : Promise.resolve(),
+            utils.salary.getAdvances.invalidate(),
+            utils.salary.getMonthlySummaries.invalidate(),
+            utils.salary.getSalaryBook.invalidate(),
+            utils.salary.getMyPaybook.invalidate(),
+            utils.salary.getMyPayslips.invalidate(),
+            utils.salary.getPendingAdvanceRecompiles.invalidate(),
+        ])
+    }, [refetch, refetchPendingRecompiles, isAdminOrSuperAdmin, utils])
 
     const updateMutation = trpc.salary.updateAdvance.useMutation({
         onSuccess: () => {
@@ -226,13 +283,55 @@ export function AdvanceManagement() {
     })
 
     const deleteMutation = trpc.salary.deleteAdvance.useMutation({
-        onSuccess: () => {
-            toast.success("Advance deleted")
+        onSuccess: async (result) => {
             setDeleteDialogOpen(false)
-            refetch()
+            setDeleteTarget(null)
+            if (result.wasAdjusted && result.adjustedInMonth && result.adjustedInYear) {
+                setRecompileMonth(result.adjustedInMonth)
+                setRecompileYear(result.adjustedInYear)
+                setRecompileProfileId(result.profileId)
+                toast.success(
+                    `Adjusted advance deleted. Please re-compile monthly advances for ${MONTHS[result.adjustedInMonth - 1]} ${result.adjustedInYear}.`,
+                    { duration: 6000 }
+                )
+            } else {
+                toast.success("Advance deleted")
+            }
+            await invalidateSalaryCaches()
         },
         onError: (err) => toast.error(err.message),
     })
+
+    const recompileMutation = trpc.salary.recompileMonthlyAdvances.useMutation({
+        onSuccess: async (res, vars) => {
+            setRecompilingKey(null)
+            setRecompileDialogOpen(false)
+            const monthLabel = MONTHS[vars.month - 1]
+            if (res.errors.length > 0) {
+                toast.warning(
+                    `Re-compiled ${res.recompiled} payslip(s) for ${monthLabel} ${vars.year}, with ${res.errors.length} issue(s): ${res.errors[0]}`
+                )
+            } else {
+                toast.success(
+                    `Re-compiled monthly advances for ${monthLabel} ${vars.year} (${res.recompiled} payslip${res.recompiled === 1 ? "" : "s"} updated${res.skippedPaid > 0 ? `, ${res.skippedPaid} paid skipped` : ""})`
+                )
+            }
+            await invalidateSalaryCaches()
+        },
+        onError: (err) => {
+            setRecompilingKey(null)
+            toast.error(err.message || "Failed to re-compile monthly advances")
+        },
+    })
+
+    const handleQuickRecompile = (item: { summaryId: string; profileId: string; month: number; year: number }) => {
+        setRecompilingKey(item.summaryId)
+        recompileMutation.mutate({
+            month: item.month,
+            year: item.year,
+            profileId: item.profileId,
+        })
+    }
 
     const onSubmit = async (data: AdvanceFormValues) => {
         setButtonAsyncState('loading')
@@ -243,8 +342,8 @@ export function AdvanceManagement() {
         }
     }
 
-    const handleDelete = (id: string) => {
-        setDeleteId(id)
+    const handleDelete = (advance: any) => {
+        setDeleteTarget(advance)
         setDeleteDialogOpen(true)
     }
 
@@ -400,20 +499,29 @@ export function AdvanceManagement() {
             header: "Status",
             cell: ({ row }) => {
                 const status = row.original.status
+                const adjM = row.original.adjusted_in_month
+                const adjY = row.original.adjusted_in_year
                 return (
-                    <Badge
-                        variant="secondary"
-                        className={cn(
-                            "capitalize font-black text-[9px] tracking-tight px-1.5 h-4 border-none",
-                            status === 'pending' && "bg-amber-500/15 text-amber-700 dark:text-amber-400",
-                            status === 'adjusted' && "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400",
+                    <div className="flex flex-col items-start gap-0.5">
+                        <Badge
+                            variant="secondary"
+                            className={cn(
+                                "capitalize font-black text-[9px] tracking-tight px-1.5 h-4 border-none",
+                                status === 'pending' && "bg-amber-500/15 text-amber-700 dark:text-amber-400",
+                                status === 'adjusted' && "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400",
+                            )}
+                        >
+                            {status}
+                        </Badge>
+                        {status === 'adjusted' && adjM && adjY && (
+                            <span className="text-[9px] text-muted-foreground font-medium">
+                                {MONTHS[adjM - 1]?.slice(0, 3)} {adjY}
+                            </span>
                         )}
-                    >
-                        {status}
-                    </Badge>
+                    </div>
                 )
             },
-            size: 62,
+            size: 74,
         },
         {
             id: "actions",
@@ -426,6 +534,16 @@ export function AdvanceManagement() {
                 return (
                     <div className="flex items-center justify-end gap-1">
                         <TooltipProvider>
+                            {isCarryForward && (
+                                <Tooltip>
+                                    <TooltipTrigger asChild>
+                                        <Badge variant="outline" className="text-[9px] px-1.5 py-0 bg-violet-500/10 text-violet-600 border-violet-500/20 font-medium cursor-default">
+                                            System
+                                        </Badge>
+                                    </TooltipTrigger>
+                                    <TooltipContent>System-generated carry-forward — cannot be edited or deleted</TooltipContent>
+                                </Tooltip>
+                            )}
                             {isPending && !isCarryForward && (
                                 <>
                                     <Tooltip>
@@ -444,7 +562,7 @@ export function AdvanceManagement() {
                                             <DeleteButton
                                                 variant="icon-only"
                                                 size="sm"
-                                                onClick={() => handleDelete(advance.id)}
+                                                onClick={() => handleDelete(advance)}
                                                 className="h-7 w-7 active:scale-[0.92] transition-transform"
                                             />
                                         </TooltipTrigger>
@@ -452,18 +570,22 @@ export function AdvanceManagement() {
                                     </Tooltip>
                                 </>
                             )}
-                            {isPending && isCarryForward && (
-                                <Tooltip>
-                                    <TooltipTrigger asChild>
-                                        <Badge variant="outline" className="text-[9px] px-1.5 py-0 bg-violet-500/10 text-violet-600 border-violet-500/20 font-medium cursor-default">
-                                            System
-                                        </Badge>
-                                    </TooltipTrigger>
-                                    <TooltipContent>System-generated carry-forward — cannot be edited or deleted</TooltipContent>
-                                </Tooltip>
-                            )}
-                            {!isPending && (
-                                <span className="text-[9px] text-muted-foreground/50 italic">Adjusted</span>
+                            {!isPending && !isCarryForward && (
+                                isAdminOrSuperAdmin ? (
+                                    <Tooltip>
+                                        <TooltipTrigger asChild>
+                                            <DeleteButton
+                                                variant="icon-only"
+                                                size="sm"
+                                                onClick={() => handleDelete(advance)}
+                                                className="h-7 w-7 active:scale-[0.92] transition-transform"
+                                            />
+                                        </TooltipTrigger>
+                                        <TooltipContent>Delete adjusted advance (Admin / Super Admin only)</TooltipContent>
+                                    </Tooltip>
+                                ) : (
+                                    <span className="text-[9px] text-muted-foreground/50 italic">Adjusted</span>
+                                )
                             )}
                         </TooltipProvider>
                     </div>
@@ -471,7 +593,7 @@ export function AdvanceManagement() {
             },
             size: 80,
         },
-    ], [employeeBalances])
+    ], [employeeBalances, isAdminOrSuperAdmin])
 
     const filteredAdvances = useMemo(() => {
         if (!advances) return []
@@ -560,6 +682,59 @@ export function AdvanceManagement() {
                 />
             </div>
 
+            {/* ── Pending Re-compile Banner (Admin / Super Admin) ─── */}
+            {isAdminOrSuperAdmin && pendingRecompiles && pendingRecompiles.length > 0 && (
+                <div className="rounded-2xl border-2 border-amber-300/80 bg-amber-50/90 dark:bg-amber-950/30 dark:border-amber-700/60 p-4 space-y-2.5 shadow-sm">
+                    <div className="flex items-start gap-3">
+                        <div className="p-2 rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400 shrink-0">
+                            <AlertTriangle className="h-5 w-5" />
+                        </div>
+                        <div className="flex-1 min-w-0">
+                            <h3 className="text-sm font-black text-amber-950 dark:text-amber-200">
+                                Monthly Advances Re-compilation Required
+                            </h3>
+                            <p className="text-xs text-amber-800/80 dark:text-amber-300/80 mt-0.5">
+                                Adjusted advances were deleted or modified after payslip generation. Re-compile the affected month(s) below so payslips, carry-forwards, and Salary Book stay accurate.
+                            </p>
+                        </div>
+                    </div>
+                    <div className="space-y-1.5 pl-0 sm:pl-11">
+                        {pendingRecompiles.map((item) => (
+                            <div
+                                key={item.summaryId}
+                                className="flex flex-wrap items-center justify-between gap-2 bg-white/90 dark:bg-slate-900/80 border border-amber-200/80 dark:border-amber-800/50 rounded-xl px-3 py-2 text-xs"
+                            >
+                                <div className="flex flex-wrap items-center gap-2">
+                                    <span className="font-bold text-foreground">{item.employeeName}</span>
+                                    <Badge variant="secondary" className="text-[10px] font-bold">
+                                        {MONTHS[item.month - 1]} {item.year}
+                                    </Badge>
+                                    <span className="text-muted-foreground">
+                                        Payslip Recovery: <strong className="text-rose-600 tabular-nums">₹{item.recordedRecovery.toLocaleString('en-IN')}</strong>
+                                        {" → "}
+                                        Actual Advances: <strong className="text-emerald-600 tabular-nums">₹{item.actualAdjustedTotal.toLocaleString('en-IN')}</strong>
+                                    </span>
+                                </div>
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    className="h-7 px-3 text-xs font-bold bg-amber-600 hover:bg-amber-700 text-white"
+                                    onClick={() => handleQuickRecompile(item)}
+                                    disabled={recompileMutation.isPending}
+                                >
+                                    {recompilingKey === item.summaryId ? (
+                                        <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />
+                                    ) : (
+                                        <RefreshCw className="h-3.5 w-3.5 mr-1.5" />
+                                    )}
+                                    Re-compile {MONTHS[item.month - 1].slice(0, 3)} {item.year}
+                                </Button>
+                            </div>
+                        ))}
+                    </div>
+                </div>
+            )}
+
             {/* ── Main Ledger Card ────────────────────────────────── */}
             <CardShell
                 title="Advance & Loan Ledger"
@@ -626,7 +801,19 @@ export function AdvanceManagement() {
                                     </SelectContent>
                                 </Select>
                             </div>
-                            <div className="sm:ml-auto w-full sm:w-auto mt-2 sm:mt-0">
+                            <div className="sm:ml-auto flex flex-wrap items-center gap-2 w-full sm:w-auto mt-2 sm:mt-0">
+                                {isAdminOrSuperAdmin && (
+                                    <Button
+                                        type="button"
+                                        variant="outline"
+                                        size="sm"
+                                        onClick={() => setRecompileDialogOpen(true)}
+                                        className="h-10 px-3 font-bold border-amber-300 text-amber-700 hover:bg-amber-50 dark:border-amber-700 dark:text-amber-300 dark:hover:bg-amber-950/40 w-full sm:w-auto"
+                                    >
+                                        <RefreshCw className="h-4 w-4 mr-1.5" />
+                                        Re-compile Monthly
+                                    </Button>
+                                )}
                                 <CreateUserButton
                                     onClick={handleAddClick}
                                     size="md"
@@ -989,29 +1176,145 @@ export function AdvanceManagement() {
             </Sheet >
 
             {/* ── Delete Confirmation ─────────────────────────────── */}
-            < AlertDialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen} >
-                <AlertDialogContent className="max-w-[400px] border-2 rounded-3xl">
+            <AlertDialog
+                open={deleteDialogOpen}
+                onOpenChange={(open) => {
+                    setDeleteDialogOpen(open)
+                    if (!open) setDeleteTarget(null)
+                }}
+            >
+                <AlertDialogContent className="max-w-[440px] border-2 rounded-3xl">
                     <AlertDialogHeader className="items-center text-center">
                         <div className="h-20 w-20 bg-rose-50 rounded-full flex items-center justify-center mb-4">
                             <Trash2 className="h-10 w-10 text-rose-500 animate-bounce" />
                         </div>
-                        <AlertDialogTitle className="text-2xl font-black text-rose-900 leading-tight">Revoke Advance?</AlertDialogTitle>
-                        <AlertDialogDescription className="text-muted-foreground text-sm font-bold opacity-80 px-4">
-                            This transaction will be erased permanently. This operation cannot be reversed.
+                        <AlertDialogTitle className="text-2xl font-black text-rose-900 leading-tight">
+                            {deleteTarget?.status === 'adjusted' ? 'Delete Adjusted Advance?' : 'Revoke Advance?'}
+                        </AlertDialogTitle>
+                        <AlertDialogDescription asChild>
+                            <div className="text-muted-foreground text-sm font-medium px-2 space-y-3">
+                                <p>
+                                    This will permanently delete the advance entry
+                                    {deleteTarget ? ` of ₹${Number(deleteTarget.amount).toLocaleString('en-IN')} (${deleteTarget.particulars})` : ''}.
+                                </p>
+                                {deleteTarget?.status === 'adjusted' && (
+                                    <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 text-left text-xs text-amber-900 font-semibold space-y-1">
+                                        <div className="flex items-center gap-1.5 text-amber-700 font-bold">
+                                            <AlertTriangle className="h-4 w-4 shrink-0" />
+                                            Already Adjusted in {MONTHS[(deleteTarget.adjusted_in_month || 1) - 1]} {deleteTarget.adjusted_in_year}
+                                        </div>
+                                        <p className="font-normal text-amber-800">
+                                            After deleting this duplicate/wrong entry, re-compile monthly advances for{' '}
+                                            <strong>{MONTHS[(deleteTarget.adjusted_in_month || 1) - 1]} {deleteTarget.adjusted_in_year}</strong>{' '}
+                                            to recalculate the payslip and carry-forward balances.
+                                        </p>
+                                    </div>
+                                )}
+                            </div>
                         </AlertDialogDescription>
                     </AlertDialogHeader>
                     <AlertDialogFooter className="flex-col sm:flex-row gap-3 mt-6">
                         <AlertDialogCancel className="w-full sm:flex-1 border-2 font-bold rounded-xl h-12">Cancel</AlertDialogCancel>
                         <AlertDialogAction
                             className="w-full sm:flex-1 bg-rose-600 hover:bg-rose-700 text-white font-bold rounded-xl h-12 shadow-lg shadow-rose-500/20 active:scale-95 transition-all"
-                            onClick={() => deleteMutation.mutate({ id: deleteId })}
+                            onClick={() => deleteTarget?.id && deleteMutation.mutate({ id: deleteTarget.id })}
                             disabled={deleteMutation.isPending}
                         >
-                            {deleteMutation.isPending ? "Erasing..." : "Yes, Erase"}
+                            {deleteMutation.isPending ? "Deleting..." : (deleteTarget?.status === 'adjusted' ? "Yes, Delete Adjusted" : "Yes, Erase")}
                         </AlertDialogAction>
                     </AlertDialogFooter>
                 </AlertDialogContent>
-            </AlertDialog >
+            </AlertDialog>
+
+            {/* ── Re-compile Monthly Advances Dialog (Admin / Super Admin) ── */}
+            {isAdminOrSuperAdmin && (
+                <Dialog open={recompileDialogOpen} onOpenChange={setRecompileDialogOpen}>
+                    <DialogContent className="max-w-[440px]">
+                        <DialogHeader>
+                            <DialogTitle className="flex items-center gap-2">
+                                <RefreshCw className="h-5 w-5 text-amber-600" />
+                                Re-compile Monthly Advances
+                            </DialogTitle>
+                            <DialogDescription>
+                                Recalculates advance recoveries, net take-home, and carry-forwards for unpaid generated payslips in the selected month, and cascades updates to later unpaid months. Attendance days are preserved.
+                            </DialogDescription>
+                        </DialogHeader>
+
+                        <div className="space-y-4 py-2">
+                            <div className="grid grid-cols-2 gap-3">
+                                <div className="space-y-1.5">
+                                    <Label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Month</Label>
+                                    <Select value={String(recompileMonth)} onValueChange={(v) => setRecompileMonth(Number(v))}>
+                                        <SelectTrigger>
+                                            <SelectValue />
+                                        </SelectTrigger>
+                                        <SelectContent>
+                                            {MONTHS.map((m, i) => (
+                                                <SelectItem key={m} value={String(i + 1)}>{m}</SelectItem>
+                                            ))}
+                                        </SelectContent>
+                                    </Select>
+                                </div>
+                                <div className="space-y-1.5">
+                                    <Label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Year</Label>
+                                    <Select value={String(recompileYear)} onValueChange={(v) => setRecompileYear(Number(v))}>
+                                        <SelectTrigger>
+                                            <SelectValue />
+                                        </SelectTrigger>
+                                        <SelectContent>
+                                            {[now.getFullYear() - 1, now.getFullYear(), now.getFullYear() + 1].map((y) => (
+                                                <SelectItem key={y} value={String(y)}>{y}</SelectItem>
+                                            ))}
+                                        </SelectContent>
+                                    </Select>
+                                </div>
+                            </div>
+
+                            <div className="space-y-1.5">
+                                <Label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Staff Member</Label>
+                                <Select value={recompileProfileId} onValueChange={setRecompileProfileId}>
+                                    <SelectTrigger>
+                                        <SelectValue />
+                                    </SelectTrigger>
+                                    <SelectContent className="max-h-[240px]">
+                                        <SelectItem value="all">All Staff (with unpaid generated payslips)</SelectItem>
+                                        {allStaff?.map((emp) => (
+                                            <SelectItem key={emp.id} value={emp.id}>
+                                                {emp.full_name} {emp.designation_name ? `(${emp.designation_name})` : ""}
+                                            </SelectItem>
+                                        ))}
+                                    </SelectContent>
+                                </Select>
+                            </div>
+                        </div>
+
+                        <DialogFooter className="gap-2">
+                            <Button type="button" variant="outline" onClick={() => setRecompileDialogOpen(false)}>
+                                Cancel
+                            </Button>
+                            <Button
+                                type="button"
+                                className="bg-amber-600 hover:bg-amber-700 text-white font-bold"
+                                disabled={recompileMutation.isPending}
+                                onClick={() =>
+                                    recompileMutation.mutate({
+                                        month: recompileMonth,
+                                        year: recompileYear,
+                                        ...(recompileProfileId !== "all" ? { profileId: recompileProfileId } : {}),
+                                    })
+                                }
+                            >
+                                {recompileMutation.isPending ? (
+                                    <Loader2 className="h-4 w-4 mr-1.5 animate-spin" />
+                                ) : (
+                                    <RefreshCw className="h-4 w-4 mr-1.5" />
+                                )}
+                                {recompileMutation.isPending ? "Re-compiling..." : "Re-compile Advances"}
+                            </Button>
+                        </DialogFooter>
+                    </DialogContent>
+                </Dialog>
+            )}
         </div >
     )
 }

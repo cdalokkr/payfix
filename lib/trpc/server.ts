@@ -168,8 +168,12 @@ export const protectedProcedure = t.procedure.use(async ({ ctx, next }) => {
   })
 })
 
+export function isAdminOrSuperAdmin(role?: string | null): boolean {
+  return role === 'admin' || role === 'super_admin'
+}
+
 export const adminProcedure = protectedProcedure.use(async ({ ctx, next }) => {
-  if (ctx.profile.role !== 'admin') {
+  if (!isAdminOrSuperAdmin(ctx.profile.role)) {
     throw new TRPCError({
       code: 'FORBIDDEN',
       cause: {
@@ -183,7 +187,7 @@ export const adminProcedure = protectedProcedure.use(async ({ ctx, next }) => {
 })
 
 export const moderatorProcedure = protectedProcedure.use(async ({ ctx, next }) => {
-  if (ctx.profile.role !== 'admin' && ctx.profile.role !== 'moderator') {
+  if (!isAdminOrSuperAdmin(ctx.profile.role) && ctx.profile.role !== 'moderator') {
     throw new TRPCError({
       code: 'FORBIDDEN',
       cause: {

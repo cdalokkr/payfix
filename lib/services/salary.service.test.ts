@@ -3,6 +3,7 @@
  */
 
 import { SalaryService } from './salary.service'
+import { db } from '@/lib/db'
 
 jest.mock('@/lib/db', () => ({
     db: {},
@@ -582,6 +583,213 @@ describe('SalaryService.getMyPaybook', () => {
         })
         expect(result).toEqual(mockLedgerResponse)
         spy.mockRestore()
+    })
+})
+
+describe('SalaryService.deleteAdvance & recompileMonthlyAdvances', () => {
+    const dbAny = db as any
+
+    afterEach(() => {
+        delete dbAny.query
+        delete dbAny.delete
+        delete dbAny.insert
+        delete dbAny.transaction
+        jest.restoreAllMocks()
+    })
+
+    it('blocks moderators from deleting an adjusted advance with FORBIDDEN', async () => {
+        dbAny.query = {
+            employeeAdvances: {
+                findFirst: jest.fn().mockResolvedValue({
+                    id: 'adv-1',
+                    profile_id: 'emp-1',
+                    amount: '5000.00',
+                    particulars: 'Duplicate Advance',
+                    status: 'adjusted',
+                    adjusted_in_month: 8,
+                    adjusted_in_year: 2026,
+                }),
+            },
+        }
+
+        await expect(
+            SalaryService.deleteAdvance('adv-1', { callerRole: 'moderator', deletedBy: 'mod-1' })
+        ).rejects.toMatchObject({
+            code: 'FORBIDDEN',
+            message: 'Only Admin or Super Admin can delete adjusted advances',
+        })
+    })
+
+    it('allows admin and super_admin to delete an adjusted advance when payslip is unpaid', async () => {
+        const whereDeleteMock = jest.fn().mockResolvedValue([])
+        dbAny.query = {
+            employeeAdvances: {
+                findFirst: jest.fn().mockResolvedValue({
+                    id: 'adv-1',
+                    profile_id: 'emp-1',
+                    amount: '5000.00',
+                    particulars: 'Duplicate Advance',
+                    status: 'adjusted',
+                    adjusted_in_month: 8,
+                    adjusted_in_year: 2026,
+                }),
+            },
+            monthlyAttendanceSummary: {
+                findFirst: jest.fn().mockResolvedValue({
+                    id: 'sum-1',
+                    paid_amount: null,
+                    payments: [],
+                }),
+            },
+        }
+        dbAny.delete = jest.fn().mockReturnValue({ where: whereDeleteMock })
+        dbAny.insert = jest.fn().mockReturnValue({ values: jest.fn().mockResolvedValue([]) })
+
+        const adminResult = await SalaryService.deleteAdvance('adv-1', {
+            callerRole: 'admin',
+            deletedBy: 'adm-1',
+        })
+        expect(adminResult).toEqual({
+            success: true,
+            wasAdjusted: true,
+            profileId: 'emp-1',
+            amount: '5000.00',
+            adjustedInMonth: 8,
+            adjustedInYear: 2026,
+        })
+        expect(whereDeleteMock).toHaveBeenCalledTimes(1)
+
+        const superAdminResult = await SalaryService.deleteAdvance('adv-1', {
+            callerRole: 'super_admin',
+            deletedBy: 'sup-1',
+        })
+        expect(superAdminResult.wasAdjusted).toBe(true)
+        expect(whereDeleteMock).toHaveBeenCalledTimes(2)
+    })
+
+    it('blocks deleting an adjusted advance when that month payslip already has payments', async () => {
+        dbAny.query = {
+            employeeAdvances: {
+                findFirst: jest.fn().mockResolvedValue({
+                    id: 'adv-1',
+                    profile_id: 'emp-1',
+                    amount: '5000.00',
+                    particulars: 'Duplicate Advance',
+                    status: 'adjusted',
+                    adjusted_in_month: 8,
+                    adjusted_in_year: 2026,
+                }),
+            },
+            monthlyAttendanceSummary: {
+                findFirst: jest.fn().mockResolvedValue({
+                    id: 'sum-1',
+                    paid_amount: '5000.00',
+                    payments: [{ id: 'pay-1' }],
+                }),
+            },
+        }
+
+        await expect(
+            SalaryService.deleteAdvance('adv-1', { callerRole: 'admin', deletedBy: 'adm-1' })
+        ).rejects.toMatchObject({
+            code: 'BAD_REQUEST',
+            message: 'Cannot delete an advance adjusted in an already-paid payslip',
+        })
+    })
+
+    it('still allows moderators to delete pending non-carry-forward advances', async () => {
+        const whereDeleteMock = jest.fn().mockResolvedValue([])
+        dbAny.query = {
+            employeeAdvances: {
+                findFirst: jest.fn().mockResolvedValue({
+                    id: 'adv-pend',
+                    profile_id: 'emp-1',
+                    amount: '1500.00',
+                    particulars: 'Cash Advance',
+                    status: 'pending',
+                    adjusted_in_month: null,
+                    adjusted_in_year: null,
+                }),
+            },
+        }
+        dbAny.delete = jest.fn().mockReturnValue({ where: whereDeleteMock })
+
+        const res = await SalaryService.deleteAdvance('adv-pend', { callerRole: 'moderator', deletedBy: 'mod-1' })
+        expect(res.success).toBe(true)
+        expect(res.wasAdjusted).toBe(false)
+        expect(whereDeleteMock).toHaveBeenCalledTimes(1)
+    })
+
+    it('blocks deleting system-generated carry-forward rows even for admin', async () => {
+        dbAny.query = {
+            employeeAdvances: {
+                findFirst: jest.fn().mockResolvedValue({
+                    id: 'adv-cf',
+                    profile_id: 'emp-1',
+                    amount: '2000.00',
+                    particulars: 'Salary deficit carry-forward from August 2026 payslip',
+                    status: 'adjusted',
+                    adjusted_in_month: 9,
+                    adjusted_in_year: 2026,
+                }),
+            },
+        }
+
+        await expect(
+            SalaryService.deleteAdvance('adv-cf', { callerRole: 'admin', deletedBy: 'adm-1' })
+        ).rejects.toMatchObject({
+            code: 'BAD_REQUEST',
+            message: 'Cannot delete a system-generated salary deficit carry-forward',
+        })
+    })
+
+    it('recompiles unpaid generated payslips using applyPayslipCalculation with cascade=true', async () => {
+        const summary = {
+            id: 'sum-aug',
+            profile_id: 'emp-1',
+            month: 8,
+            year: 2026,
+            status: 'payslip_generated',
+            paid_amount: null,
+            payments: [],
+            profile: { id: 'emp-1', full_name: 'Md Asif', email: 'asif@example.com' },
+        }
+        const setup = { id: 'setup-1', basic_salary: '16000.00' }
+
+        dbAny.query = {
+            monthlyAttendanceSummary: {
+                findMany: jest.fn().mockResolvedValue([summary]),
+            },
+        }
+        dbAny.transaction = jest.fn().mockImplementation(async (fn: any) => fn({}))
+        dbAny.insert = jest.fn().mockReturnValue({ values: jest.fn().mockResolvedValue([]) })
+
+        const setupSpy = jest.spyOn(SalaryService, 'getActiveSalaryForPeriod').mockResolvedValueOnce(setup as any)
+        const calcSpy = jest.spyOn(SalaryService, 'applyPayslipCalculation').mockResolvedValueOnce({
+            ...summary,
+            advance_recovery: '15000.00',
+            take_home: '1000.00',
+        } as any)
+
+        const res = await SalaryService.recompileMonthlyAdvances({
+            month: 8,
+            year: 2026,
+            profileId: 'emp-1',
+            recompiledBy: 'adm-1',
+            recompilerName: 'Sr Admin',
+        })
+
+        expect(setupSpy).toHaveBeenCalledWith('emp-1', 8, 2026, {})
+        expect(calcSpy).toHaveBeenCalledWith({
+            summary,
+            salarySetup: setup,
+            resetPaymentFields: false,
+            cascade: true,
+            client: {},
+        })
+        expect(res.recompiled).toBe(1)
+        expect(res.skippedPaid).toBe(0)
+        expect(res.errors).toEqual([])
     })
 })
 

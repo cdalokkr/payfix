@@ -159,8 +159,58 @@ export const salaryRouter = router({
         .input(z.object({
             id: z.string().uuid(),
         }))
-        .mutation(async ({ input }) => {
-            return await SalaryService.deleteAdvance(input.id)
+        .mutation(async ({ ctx, input }) => {
+            const result = await SalaryService.deleteAdvance(input.id, {
+                callerRole: ctx.profile.role,
+                deletedBy: ctx.profile.id,
+            })
+            if (result.wasAdjusted) {
+                try {
+                    invalidateDashboardCache()
+                    await broadcastServerEvent('dashboard_sync', {
+                        action: 'advance_deleted',
+                        profileId: result.profileId,
+                        month: result.adjustedInMonth,
+                        year: result.adjustedInYear,
+                    })
+                } catch (broadcastErr) {
+                    console.warn('[deleteAdvance] Broadcast error:', broadcastErr)
+                }
+            }
+            return result
+        }),
+
+    getPendingAdvanceRecompiles: adminProcedure
+        .query(async () => {
+            return await SalaryService.getPendingAdvanceRecompiles()
+        }),
+
+    recompileMonthlyAdvances: adminProcedure
+        .input(z.object({
+            month: z.number().min(1).max(12),
+            year: z.number().min(2020).max(2100),
+            profileId: z.string().uuid().optional(),
+        }))
+        .mutation(async ({ ctx, input }) => {
+            const results = await SalaryService.recompileMonthlyAdvances({
+                month: input.month,
+                year: input.year,
+                profileId: input.profileId,
+                recompiledBy: ctx.profile.id,
+                recompilerName: ctx.profile.full_name || ctx.profile.email || 'Admin',
+            })
+            try {
+                invalidateDashboardCache()
+                await broadcastServerEvent('dashboard_sync', {
+                    action: 'advances_recompiled',
+                    month: input.month,
+                    year: input.year,
+                    profileId: input.profileId,
+                })
+            } catch (broadcastErr) {
+                console.warn('[recompileMonthlyAdvances] Broadcast error:', broadcastErr)
+            }
+            return results
         }),
 
     // ==========================================

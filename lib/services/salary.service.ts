@@ -438,22 +438,261 @@ export class SalaryService {
         return result[0]?.total || '0'
     }
 
-    /** Delete a pending advance */
-    static async deleteAdvance(id: string) {
+    /** Delete an advance (adjusted advances require admin or super_admin role) */
+    static async deleteAdvance(
+        id: string,
+        options?: {
+            callerRole?: string | null
+            deletedBy?: string
+        }
+    ) {
         const advance = await db.query.employeeAdvances.findFirst({
             where: eq(employeeAdvances.id, id)
         })
 
         if (!advance) throw new TRPCError({ code: 'NOT_FOUND', message: 'Advance not found' })
-        if (advance.status === 'adjusted') {
-            throw new TRPCError({ code: 'BAD_REQUEST', message: 'Cannot delete an adjusted advance' })
-        }
         if (advance.particulars?.startsWith('Salary deficit carry-forward from')) {
             throw new TRPCError({ code: 'BAD_REQUEST', message: 'Cannot delete a system-generated salary deficit carry-forward' })
         }
 
+        const wasAdjusted = advance.status === 'adjusted'
+        if (wasAdjusted) {
+            const role = options?.callerRole
+            if (role !== 'admin' && role !== 'super_admin') {
+                throw new TRPCError({
+                    code: 'FORBIDDEN',
+                    message: 'Only Admin or Super Admin can delete adjusted advances',
+                })
+            }
+
+            if (advance.adjusted_in_month && advance.adjusted_in_year) {
+                const adjustedSummary = await db.query.monthlyAttendanceSummary.findFirst({
+                    where: and(
+                        eq(monthlyAttendanceSummary.profile_id, advance.profile_id),
+                        eq(monthlyAttendanceSummary.month, advance.adjusted_in_month),
+                        eq(monthlyAttendanceSummary.year, advance.adjusted_in_year),
+                        eq(monthlyAttendanceSummary.status, 'payslip_generated')
+                    ),
+                    with: {
+                        payments: { columns: { id: true } }
+                    }
+                })
+
+                const hasPayments = Boolean(
+                    adjustedSummary && (
+                        (Number(adjustedSummary.paid_amount) || 0) > 0 ||
+                        (adjustedSummary.payments && adjustedSummary.payments.length > 0)
+                    )
+                )
+                if (hasPayments) {
+                    throw new TRPCError({
+                        code: 'BAD_REQUEST',
+                        message: 'Cannot delete an advance adjusted in an already-paid payslip',
+                    })
+                }
+            }
+        }
+
         await db.delete(employeeAdvances).where(eq(employeeAdvances.id, id))
-        return { success: true }
+
+        if (wasAdjusted && options?.deletedBy) {
+            try {
+                const { activities } = await import('@/lib/db/schema')
+                await db.insert(activities).values({
+                    user_id: options.deletedBy,
+                    activity_type: 'data_delete',
+                    module: 'salary',
+                    description: `Deleted adjusted advance of Rs. ${advance.amount} (${advance.particulars}) for period ${advance.adjusted_in_month}/${advance.adjusted_in_year}`,
+                })
+            } catch (logErr) {
+                console.warn('[SalaryService.deleteAdvance] Activity log skipped:', logErr)
+            }
+        }
+
+        return {
+            success: true,
+            wasAdjusted,
+            profileId: advance.profile_id,
+            amount: advance.amount,
+            adjustedInMonth: advance.adjusted_in_month ?? null,
+            adjustedInYear: advance.adjusted_in_year ?? null,
+        }
+    }
+
+    /** Find unpaid generated payslips whose stored advance_recovery no longer matches adjusted advances */
+    static async getPendingAdvanceRecompiles() {
+        const [generatedSummaries, adjustedAdvances] = await Promise.all([
+            db.query.monthlyAttendanceSummary.findMany({
+                where: eq(monthlyAttendanceSummary.status, 'payslip_generated'),
+                with: {
+                    profile: {
+                        columns: { id: true, full_name: true, email: true }
+                    },
+                    payments: {
+                        columns: { id: true }
+                    }
+                },
+                orderBy: [asc(monthlyAttendanceSummary.year), asc(monthlyAttendanceSummary.month)],
+            }),
+            db.query.employeeAdvances.findMany({
+                where: eq(employeeAdvances.status, 'adjusted'),
+                columns: {
+                    profile_id: true,
+                    amount: true,
+                    adjusted_in_month: true,
+                    adjusted_in_year: true,
+                }
+            })
+        ])
+
+        const actualMap = new Map<string, number>()
+        for (const adv of adjustedAdvances) {
+            if (!adv.adjusted_in_month || !adv.adjusted_in_year) continue
+            const key = `${adv.profile_id}:${adv.adjusted_in_year}:${adv.adjusted_in_month}`
+            actualMap.set(key, (actualMap.get(key) || 0) + (Number(adv.amount) || 0))
+        }
+
+        const pendingRecompiles: Array<{
+            summaryId: string
+            profileId: string
+            employeeName: string
+            month: number
+            year: number
+            recordedRecovery: number
+            actualAdjustedTotal: number
+        }> = []
+
+        for (const s of generatedSummaries) {
+            const isPaid = (Number(s.paid_amount) || 0) > 0 || (s.payments && s.payments.length > 0)
+            if (isPaid) continue
+
+            const key = `${s.profile_id}:${s.year}:${s.month}`
+            const actualTotal = Number((actualMap.get(key) || 0).toFixed(2))
+            const recordedRecovery = Number((Number(s.advance_recovery) || 0).toFixed(2))
+
+            if (Math.abs(actualTotal - recordedRecovery) > 0.01) {
+                pendingRecompiles.push({
+                    summaryId: s.id,
+                    profileId: s.profile_id,
+                    employeeName: s.profile?.full_name || s.profile?.email || 'Staff',
+                    month: s.month,
+                    year: s.year,
+                    recordedRecovery,
+                    actualAdjustedTotal: actualTotal,
+                })
+            }
+        }
+
+        return pendingRecompiles
+    }
+
+    /** Re-compile monthly advances & recalculate unpaid generated payslips (preserves attendance metrics) */
+    static async recompileMonthlyAdvances({
+        month,
+        year,
+        profileId,
+        recompiledBy,
+        recompilerName,
+    }: {
+        month: number
+        year: number
+        profileId?: string
+        recompiledBy?: string
+        recompilerName?: string
+    }) {
+        const summaries = await db.query.monthlyAttendanceSummary.findMany({
+            where: and(
+                eq(monthlyAttendanceSummary.month, month),
+                eq(monthlyAttendanceSummary.year, year),
+                eq(monthlyAttendanceSummary.status, 'payslip_generated'),
+                ...(profileId ? [eq(monthlyAttendanceSummary.profile_id, profileId)] : [])
+            ),
+            with: {
+                payments: { columns: { id: true } },
+                profile: { columns: { id: true, full_name: true, email: true } },
+            },
+            orderBy: [asc(monthlyAttendanceSummary.created_at)],
+        })
+
+        if (summaries.length === 0) {
+            throw new TRPCError({
+                code: 'BAD_REQUEST',
+                message: profileId
+                    ? `No generated payslip found for ${MONTH_NAMES[month - 1]} ${year} for this employee`
+                    : `No generated payslips found for ${MONTH_NAMES[month - 1]} ${year}`,
+            })
+        }
+
+        const unpaidSummaries: typeof summaries = []
+        let skippedPaid = 0
+
+        for (const s of summaries) {
+            const isPaid = (Number(s.paid_amount) || 0) > 0 || (s.payments && s.payments.length > 0)
+            if (isPaid) {
+                skippedPaid++
+            } else {
+                unpaidSummaries.push(s)
+            }
+        }
+
+        if (profileId && unpaidSummaries.length === 0 && skippedPaid > 0) {
+            throw new TRPCError({
+                code: 'BAD_REQUEST',
+                message: `Cannot re-compile advances for ${MONTH_NAMES[month - 1]} ${year} because the payslip is already paid`,
+            })
+        }
+
+        const errors: string[] = []
+        const updatedSummaries: any[] = []
+
+        if (unpaidSummaries.length > 0) {
+            await db.transaction(async (tx) => {
+                for (const summary of unpaidSummaries) {
+                    const salarySetup = await this.getActiveSalaryForPeriod(
+                        summary.profile_id,
+                        summary.month,
+                        summary.year,
+                        tx
+                    )
+
+                    if (!salarySetup) {
+                        const empLabel = summary.profile?.full_name || summary.profile_id
+                        errors.push(`No active salary setup for ${empLabel} in ${MONTH_NAMES[month - 1]} ${year}`)
+                        continue
+                    }
+
+                    const updated = await this.applyPayslipCalculation({
+                        summary,
+                        salarySetup,
+                        resetPaymentFields: false,
+                        cascade: true,
+                        client: tx,
+                    })
+                    updatedSummaries.push(updated)
+                }
+            })
+        }
+
+        if (updatedSummaries.length > 0 && recompiledBy) {
+            try {
+                const { activities } = await import('@/lib/db/schema')
+                await db.insert(activities).values({
+                    user_id: recompiledBy,
+                    activity_type: 'data_edit',
+                    module: 'salary',
+                    description: `Recompiled monthly advances for ${MONTH_NAMES[month - 1]} ${year} (${updatedSummaries.length} payslip${updatedSummaries.length === 1 ? '' : 's'} recalculated${skippedPaid > 0 ? `, ${skippedPaid} paid skipped` : ''}) — by ${recompilerName || 'Admin'}`,
+                })
+            } catch (logErr) {
+                console.warn('[SalaryService.recompileMonthlyAdvances] Activity log skipped:', logErr)
+            }
+        }
+
+        return {
+            recompiled: updatedSummaries.length,
+            skippedPaid,
+            errors,
+            updatedSummaries,
+        }
     }
 
     /** Update a monthly summary and recalculate its payslip if already generated */
@@ -1149,8 +1388,8 @@ export class SalaryService {
             const minSummaryDate = new Date(minTimestamp)
 
             try {
-                // Fetch attendance and leaves updated after minSummaryDate in target month
-                const [recentAttendance, recentLeaves] = await Promise.all([
+                // Fetch attendance, leaves updated after minSummaryDate, and adjusted advances for this month/year
+                const [recentAttendance, recentLeaves, monthAdjustedAdvances] = await Promise.all([
                     db.query.attendance.findMany({
                         where: and(
                             inArray(attendance.profile_id, employeeIds),
@@ -1177,8 +1416,28 @@ export class SalaryService {
                             end_date: true,
                             updated_at: true,
                         }
+                    }),
+                    db.query.employeeAdvances.findMany({
+                        where: and(
+                            inArray(employeeAdvances.profile_id, employeeIds),
+                            eq(employeeAdvances.status, 'adjusted'),
+                            eq(employeeAdvances.adjusted_in_month, month),
+                            eq(employeeAdvances.adjusted_in_year, year)
+                        ),
+                        columns: {
+                            profile_id: true,
+                            amount: true,
+                        }
                     })
                 ])
+
+                const adjustedSumByProfile = new Map<string, number>()
+                for (const adv of monthAdjustedAdvances) {
+                    adjustedSumByProfile.set(
+                        adv.profile_id,
+                        (adjustedSumByProfile.get(adv.profile_id) || 0) + (Number(adv.amount) || 0)
+                    )
+                }
 
                 for (const s of summaries) {
                     const sTime = new Date(s.updated_at || s.created_at || 0).getTime()
@@ -1189,8 +1448,18 @@ export class SalaryService {
                     const hasRecentLeaves = recentLeaves.some(
                         l => l.profile_id === s.profile_id && l.updated_at && new Date(l.updated_at).getTime() > sTime + 1000
                     )
+                    const isUnpaidGenerated = s.status === 'payslip_generated' &&
+                        (Number(s.paid_amount) || 0) <= 0 &&
+                        (!s.payments || s.payments.length === 0)
+                    const hasAdvanceMismatch = isUnpaidGenerated &&
+                        Math.abs((adjustedSumByProfile.get(s.profile_id) || 0) - (Number(s.advance_recovery) || 0)) > 0.01
 
-                    if (hasRecentAttendance && hasRecentLeaves) {
+                    if (hasAdvanceMismatch) {
+                        staleMap.set(s.profile_id, {
+                            needs_recompile: true,
+                            recompile_reason: 'Adjusted advances were modified or deleted after payslip generation'
+                        })
+                    } else if (hasRecentAttendance && hasRecentLeaves) {
                         staleMap.set(s.profile_id, {
                             needs_recompile: true,
                             recompile_reason: 'Attendance and leave records were edited after compilation'
