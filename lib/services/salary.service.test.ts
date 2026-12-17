@@ -793,3 +793,213 @@ describe('SalaryService.deleteAdvance & recompileMonthlyAdvances', () => {
     })
 })
 
+describe('SalaryService compilation safeguards', () => {
+    const dbAny = db as any
+
+    afterEach(() => {
+        delete dbAny.query
+        delete dbAny.update
+        delete dbAny.insert
+        jest.restoreAllMocks()
+    })
+
+    it('does not overwrite already-paid payslip_generated summaries during updateAndRecalculateSummary', async () => {
+        const paidSummary = {
+            id: 'sum-jun',
+            profile_id: 'emp-1',
+            month: 6,
+            year: 2026,
+            status: 'payslip_generated',
+            paid_amount: '9500.00',
+            payments: [{ id: 'pay-1' }],
+        }
+
+        const calcSpy = jest.spyOn(SalaryService, 'applyPayslipCalculation')
+        const result = await SalaryService.updateAndRecalculateSummary(paidSummary, {
+            totalWorkingDays: 30,
+            presentDays: 24,
+            halfDays: 1,
+            absentDays: 1,
+            leaveDays: 0,
+            totalWorkingHours: 200,
+            totalExtraHours: 0,
+            extraDays: 1,
+            source: 'compiled',
+        })
+
+        expect(calcSpy).not.toHaveBeenCalled()
+        expect(result).toBe(paidSummary)
+    })
+
+    it('does not double-count verified check-in rows with System Generated (Absent) remark as both Present and Absent', async () => {
+        const junDays: any[] = []
+        // June 2026 has 30 days (Sundays: 7, 14, 21, 28)
+        for (let d = 1; d <= 30; d++) {
+            const date = `2026-06-${String(d).padStart(2, '0')}`
+            const dow = new Date(2026, 5, d).getDay()
+            if (dow === 0) continue
+            if (d === 9) {
+                junDays.push({
+                    profile_id: 'emp-1',
+                    date,
+                    status: 'verified',
+                    is_half_day: false,
+                    is_extra_day: false,
+                    check_in: new Date('2026-06-09T06:33:00Z'),
+                    check_out: new Date('2026-06-09T12:30:00Z'),
+                    working_hours: '5.95',
+                    remarks: 'System Generated (Absent)',
+                })
+            } else if (d === 26) {
+                junDays.push({
+                    profile_id: 'emp-1',
+                    date,
+                    status: 'verified',
+                    is_half_day: false,
+                    is_extra_day: false,
+                    check_in: null,
+                    check_out: null,
+                    working_hours: null,
+                    remarks: 'System Generated (Absent)',
+                })
+            } else {
+                junDays.push({
+                    profile_id: 'emp-1',
+                    date,
+                    status: 'verified',
+                    is_half_day: d === 30,
+                    is_extra_day: false,
+                    check_in: new Date(`${date}T04:30:00Z`),
+                    check_out: new Date(`${date}T13:30:00Z`),
+                    working_hours: '9.00',
+                    remarks: null,
+                })
+            }
+        }
+
+        dbAny.query = {
+            profiles: { findMany: jest.fn().mockResolvedValue([{ id: 'emp-1', full_name: 'Muhammad Raza', email: 'razamahboob2003@gmail.com' }]) },
+            officeClosures: { findMany: jest.fn().mockResolvedValue([]) },
+            attendance: { findMany: jest.fn().mockResolvedValue(junDays) },
+            leaves: { findMany: jest.fn().mockResolvedValue([]) },
+            monthlyAttendanceSummary: { findMany: jest.fn().mockResolvedValue([]) },
+        }
+
+        let insertedValues: any = null
+        dbAny.insert = jest.fn().mockReturnValue({
+            values: jest.fn().mockImplementation((vals: any) => {
+                insertedValues = vals
+                return { returning: jest.fn().mockResolvedValue([vals]) }
+            }),
+        })
+
+        await SalaryService.compileMonthlyAttendance(6, 2026, 'emp-1')
+
+        // 26 Mon-Sat days = 24 Present (incl. Jun 09) + 1 Half (Jun 30) + 1 Absent (Jun 26)
+        expect(insertedValues.total_present_days).toBe(24)
+        expect(insertedValues.total_half_days).toBe(1)
+        expect(insertedValues.total_absent_days).toBe(1)
+    })
+
+    it('updates stale carry-forward amount even when a future month is paid if source carry-forward changed', async () => {
+        const maySummary = {
+            id: 'sum-may',
+            profile_id: 'emp-1',
+            month: 5,
+            year: 2026,
+            status: 'payslip_generated',
+            total_working_days: 31,
+            total_present_days: 24,
+            total_absent_days: 0,
+            total_half_days: 1,
+            salary_breakdown: { extra_days: 1, source: 'compiled' },
+        }
+        const paidJunSummary = {
+            id: 'sum-jun',
+            profile_id: 'emp-1',
+            month: 6,
+            year: 2026,
+            status: 'payslip_generated',
+            paid_amount: '9500.00',
+            payments: [{ id: 'pay-jun' }],
+        }
+        const salarySetup = {
+            basic_salary: '9500.00',
+            hra: '0',
+            da: '0',
+            ta: '0',
+            special_allowance: '0',
+            incentive: '0',
+            other_deductions: '0',
+        }
+
+        let selectCall = 0
+        const deletedCFs: any[] = []
+        const insertedCFs: any[] = []
+
+        const mockClient: any = {
+            query: {
+                monthlyAttendanceSummary: {
+                    findMany: jest.fn().mockResolvedValue([paidJunSummary]),
+                },
+            },
+            update: jest.fn().mockReturnValue({
+                set: jest.fn().mockReturnValue({
+                    where: jest.fn().mockImplementation(() => ({
+                        returning: jest.fn().mockResolvedValue([{ id: 'sum-may' }]),
+                    })),
+                }),
+            }),
+            select: jest.fn().mockReturnValue({
+                from: jest.fn().mockReturnValue({
+                    where: jest.fn().mockImplementation(async () => {
+                        selectCall++
+                        if (selectCall === 1) return [] // reclaim check
+                        if (selectCall === 2) return [{ amount: '10550.00', particulars: 'NET BANKING' }] // May advances after duplicate deleted
+                        if (selectCall === 3) {
+                            // Stale carry-forward from before duplicate was deleted (locked in paid June)
+                            return [{
+                                id: 'cf-stale',
+                                amount: '11446.77',
+                                status: 'adjusted',
+                                adjusted_in_month: 6,
+                                adjusted_in_year: 2026,
+                            }]
+                        }
+                        return []
+                    }),
+                }),
+            }),
+            delete: jest.fn().mockReturnValue({
+                where: jest.fn().mockImplementation(async (w: any) => {
+                    deletedCFs.push(w)
+                    return []
+                }),
+            }),
+            insert: jest.fn().mockReturnValue({
+                values: jest.fn().mockImplementation(async (v: any) => {
+                    insertedCFs.push(v)
+                    return []
+                }),
+            }),
+        }
+
+        await SalaryService.applyPayslipCalculation({
+            summary: maySummary,
+            salarySetup,
+            resetPaymentFields: false,
+            cascade: true,
+            client: mockClient,
+        })
+
+        expect(deletedCFs).toHaveLength(1)
+        expect(insertedCFs).toHaveLength(1)
+        expect(insertedCFs[0]).toMatchObject({
+            date: '2026-06-01',
+            amount: '896.77',
+            status: 'pending',
+            particulars: 'Salary deficit carry-forward from May 2026 payslip',
+        })
+    })
+})
+

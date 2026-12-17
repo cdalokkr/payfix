@@ -748,6 +748,20 @@ export class SalaryService {
         }
 
         if (existingSummary.status === 'payslip_generated') {
+            // Never overwrite financial figures or wipe payment metadata on an already-paid payslip
+            const existingPaidAmount = Number((existingSummary as any).paid_amount) || 0
+            let hasPayments = existingPaidAmount > 0 || Boolean((existingSummary as any).payments?.length)
+            if (!hasPayments && client.query?.salaryPayments?.findFirst) {
+                const firstPayment = await client.query.salaryPayments.findFirst({
+                    where: eq(salaryPayments.summary_id, existingSummary.id),
+                    columns: { id: true },
+                })
+                hasPayments = Boolean(firstPayment)
+            }
+            if (hasPayments) {
+                return existingSummary
+            }
+
             // Get applicable salary setup
             const salarySetup = await this.getActiveSalaryForPeriod(
                 existingSummary.profile_id,
@@ -1010,10 +1024,11 @@ export class SalaryService {
             ))
         }
 
-        // Sync carry-forward advance for next month (delete stale carry-forward unless locked into a paid future period)
+        // Sync carry-forward advance for next month (preserve paid-period lock ONLY when carry-forward amount is unchanged)
         const carryForwardParticulars = `Salary deficit carry-forward from ${MONTH_NAMES[summary.month - 1]} ${summary.year} payslip`
         const existingCarryForwards = await client.select({
             id: employeeAdvances.id,
+            amount: employeeAdvances.amount,
             status: employeeAdvances.status,
             adjusted_in_month: employeeAdvances.adjusted_in_month,
             adjusted_in_year: employeeAdvances.adjusted_in_year,
@@ -1029,13 +1044,21 @@ export class SalaryService {
             paidFuturePeriods.has(cf.adjusted_in_year * 100 + cf.adjusted_in_month)
         )
 
-        if (!lockedPaidCf) {
+        const existingCfTotal = Number(
+            existingCarryForwards.reduce((sum: number, cf: any) => sum + (Number(cf.amount) || 0), 0).toFixed(2)
+        )
+        const targetCfTotal = calc.isNegative && calc.carryForwardAmount > 0
+            ? Number(calc.carryForwardAmount.toFixed(2))
+            : 0
+        const cfAmountChanged = Math.abs(existingCfTotal - targetCfTotal) >= 0.01
+
+        if (!lockedPaidCf || cfAmountChanged) {
             await client.delete(employeeAdvances).where(and(
                 eq(employeeAdvances.profile_id, summary.profile_id),
                 eq(employeeAdvances.particulars, carryForwardParticulars)
             ))
 
-            if (calc.isNegative && calc.carryForwardAmount > 0) {
+            if (targetCfTotal > 0) {
                 let nextMonth = summary.month + 1
                 let nextYear = summary.year
                 if (nextMonth > 12) {
@@ -1047,7 +1070,7 @@ export class SalaryService {
                 await client.insert(employeeAdvances).values({
                     profile_id: summary.profile_id,
                     date: advanceDate,
-                    amount: calc.carryForwardAmount.toFixed(2),
+                    amount: targetCfTotal.toFixed(2),
                     particulars: carryForwardParticulars,
                     status: 'pending',
                     created_by: summary.profile_id, // system-generated
@@ -1132,7 +1155,10 @@ export class SalaryService {
                     inArray(monthlyAttendanceSummary.profile_id, employeeIds),
                     eq(monthlyAttendanceSummary.month, month),
                     eq(monthlyAttendanceSummary.year, year)
-                )
+                ),
+                with: {
+                    payments: { columns: { id: true } }
+                }
             })
         ])
 
@@ -1223,8 +1249,43 @@ export class SalaryService {
                 }
             }
 
-            // Classify attendance records
-            const verifiedRecords = records.filter(r => r.check_in && (r.status === 'verified' || r.status === 'pending'))
+            // Classify attendance records (ensure Present and Absent are mutually exclusive)
+            const isSystemAbsentPlaceholder = (r: { remarks?: string | null }) =>
+                (r.remarks || '').trim().toLowerCase() === 'system generated (absent)'
+
+            const isRowMarkedAbsent = (r: {
+                status: string
+                remarks?: string | null
+                check_in?: Date | string | null
+                check_out?: Date | string | null
+                date: string
+            }) => {
+                if (r.status === 'absent') return true
+                const hasAbsentRemark = Boolean(r.remarks && r.remarks.toLowerCase().includes('absent'))
+                if (hasAbsentRemark) {
+                    // When a virtual absent placeholder was later filled with a verified/pending check-in,
+                    // do not double-count it as absent alongside present.
+                    if (r.check_in && (r.status === 'verified' || r.status === 'pending') && isSystemAbsentPlaceholder(r)) {
+                        return false
+                    }
+                    return true
+                }
+                if (!r.check_in && !r.check_out) {
+                    const [y, m, d] = r.date.split('-').map(Number)
+                    const dayOfWeek = new Date(y, m - 1, d).getDay()
+                    const isWeeklyOff = offDays.includes(dayOfWeek) || r.status === 'weekly_off'
+                    const isHoliday = closureDates.has(r.date) || r.status === 'holiday'
+                    const hasLeave = employeeLeaves.some(l => r.date >= l.start_date && r.date <= l.end_date) || r.status === 'leave'
+                    if (!isWeeklyOff && !isHoliday && !hasLeave) {
+                        return true
+                    }
+                }
+                return false
+            }
+
+            const verifiedRecords = records.filter(
+                r => r.check_in && (r.status === 'verified' || r.status === 'pending') && !isRowMarkedAbsent(r)
+            )
 
             const extraRecords = verifiedRecords.filter(r => {
                 if (r.is_extra_day) return true
@@ -1240,22 +1301,7 @@ export class SalaryService {
             const halfDays = regularRecords.filter(r => r.is_half_day).length
             const extraDays = extraRecords.length
 
-            // Count explicit absents: count records explicitly marked as 'absent', OR records that have no check-in/out and are verified/pending but are not on off-days, holidays, or leaves.
-            const explicitAbsents = records.filter(r => {
-                const isMarkedAbsent = r.status === 'absent' || (r.remarks && r.remarks.toLowerCase().includes('absent'))
-                if (isMarkedAbsent) return true
-                if (!r.check_in && !r.check_out) {
-                    const [y, m, d] = r.date.split('-').map(Number)
-                    const dayOfWeek = new Date(y, m - 1, d).getDay()
-                    const isWeeklyOff = offDays.includes(dayOfWeek) || r.status === 'weekly_off'
-                    const isHoliday = closureDates.has(r.date) || r.status === 'holiday'
-                    const hasLeave = (employeeLeaves.some(l => r.date >= l.start_date && r.date <= l.end_date) || r.status === 'leave') && !isMarkedAbsent
-                    if (!isWeeklyOff && !isHoliday && !hasLeave) {
-                        return true
-                    }
-                }
-                return false
-            }).length
+            const explicitAbsents = records.filter(r => isRowMarkedAbsent(r)).length
             
             // Count inferred absents on required working days that have no attendance record AND no leave record
             let inferredAbsents = 0
