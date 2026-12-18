@@ -187,23 +187,44 @@ export class SalaryService {
         const incentiveAmt = Number(salarySetup.incentive) || 0
         const otherDeductions = Number(salarySetup.other_deductions) || 0
 
-        const grossSalary = basic + hra + da + ta + special + incentiveAmt
+        const monthlyGross = basic + hra + da + ta + special + incentiveAmt
         const totalWorkingDaysVal = totalWorkingDays || 1
         const absentDaysVal = absentDays || 0
         const halfDaysVal = halfDays || 0
         const extraDaysVal = extraDays || 0
         const preJoiningDaysVal = Math.max(0, Math.min(preJoiningDays || 0, totalWorkingDaysVal))
+        const eligibleWorkingDays = Math.max(0, totalWorkingDaysVal - preJoiningDaysVal)
 
-        // Pro-rate absence & pre-joining deductions (pre-joining days are strictly 1x calendar days)
-        const perDayRate = grossSalary / totalWorkingDaysVal
+        // Daily rate is always based on full month days; mid-month joiners earn pro-rata for eligible working days
+        const perDayRate = monthlyGross / totalWorkingDaysVal
+        const workingRatio = eligibleWorkingDays / totalWorkingDaysVal
+
+        let earnedBasic = preJoiningDaysVal > 0 ? Number((basic * workingRatio).toFixed(2)) : basic
+        const earnedHra = preJoiningDaysVal > 0 ? Number((hra * workingRatio).toFixed(2)) : hra
+        const earnedDa = preJoiningDaysVal > 0 ? Number((da * workingRatio).toFixed(2)) : da
+        const earnedTa = preJoiningDaysVal > 0 ? Number((ta * workingRatio).toFixed(2)) : ta
+        const earnedSpecial = preJoiningDaysVal > 0 ? Number((special * workingRatio).toFixed(2)) : special
+        const earnedIncentive = preJoiningDaysVal > 0 ? Number((incentiveAmt * workingRatio).toFixed(2)) : incentiveAmt
+        const grossSalary = preJoiningDaysVal > 0
+            ? Number((monthlyGross * workingRatio).toFixed(2))
+            : monthlyGross
+
+        if (preJoiningDaysVal > 0) {
+            const componentSum = Number((earnedBasic + earnedHra + earnedDa + earnedTa + earnedSpecial + earnedIncentive).toFixed(2))
+            const roundingDiff = Number((grossSalary - componentSum).toFixed(2))
+            if (roundingDiff !== 0) {
+                earnedBasic = Number((earnedBasic + roundingDiff).toFixed(2))
+            }
+        }
+
         const extraDayPayment = extraDaysVal * perDayRate
         const absentDeductionVal = absentDaysVal * multiplier * perDayRate
         const halfDayDeductionVal = halfDaysVal * 0.5 * perDayRate
-        const preJoiningDeductionVal = preJoiningDaysVal * perDayRate
+        const preJoiningDeductionVal = 0
         const leaveDeductionVal = 0
-        const absenceDeduction = absentDeductionVal + halfDayDeductionVal + preJoiningDeductionVal
+        const absenceDeduction = absentDeductionVal + halfDayDeductionVal
 
-        const isEntireMonthPreJoining = preJoiningDaysVal >= totalWorkingDaysVal && extraDaysVal === 0
+        const isEntireMonthPreJoining = eligibleWorkingDays === 0 && extraDaysVal === 0
         const effectiveOtherDeductions = isEntireMonthPreJoining ? 0 : otherDeductions
         const netSalary = isEntireMonthPreJoining
             ? 0
@@ -237,14 +258,17 @@ export class SalaryService {
             carryForwardAmount,
             isNegative,
             salaryBreakdownBase: {
-                basic_salary: basic,
-                hra,
-                da,
-                ta,
-                special_allowance: special,
-                incentive: incentiveAmt,
+                monthly_basic_salary: basic,
+                monthly_gross_salary: monthlyGross,
+                basic_salary: earnedBasic,
+                hra: earnedHra,
+                da: earnedDa,
+                ta: earnedTa,
+                special_allowance: earnedSpecial,
+                incentive: earnedIncentive,
                 gross_salary: grossSalary,
                 total_working_days: totalWorkingDaysVal,
+                eligible_working_days: eligibleWorkingDays,
                 absent_days: absentDaysVal,
                 half_days: halfDaysVal,
                 extra_days: extraDaysVal,

@@ -210,13 +210,19 @@ export function MobilePayslipClient({ profile }: { profile: any }) {
             doc.setFontSize(10);
             doc.text(`For the month of ${monthName} ${slip.year}`, 105, 28, { align: "center" });
             
+            const pdfMonthDays = Number(bd?.total_working_days || slip.total_working_days || 0);
+            const pdfWorkingDays = Number(bd?.eligible_working_days ?? Math.max(0, pdfMonthDays - Number(bd?.pre_joining_days || 0)));
+            const pdfIsProrated = Number(bd?.pre_joining_days || 0) > 0 && pdfWorkingDays < pdfMonthDays;
+            const pdfDaysSuffix = pdfIsProrated ? ` (${pdfWorkingDays}/${pdfMonthDays} Days)` : '';
+            const pdfMonthlyBasic = Number(bd?.monthly_basic_salary ?? bd?.basic_salary ?? 0);
+
             const tableBodyRows = [
-                ['Employee Name', profile.full_name || '—', 'Month Days', bd?.total_working_days || '—'],
+                ['Employee Name', profile.full_name || '—', 'Working Days', pdfWorkingDays || '—'],
                 ['Designation', profile.designation?.name || '—', 'Present Days', slip.total_present_days || '—'],
                 ['Email', profile.email || '—', 'Half Days', bd?.half_days || '0'],
-                ['Month / Year', `${monthName} ${slip.year}`, 'Leaves', slip.total_leaves || '—'],
-                ['Status', slip.paid_mode ? 'Paid' : 'Unpaid', 'Absent Days', bd?.absent_days || '—'],
-                ['', '', 'Extra Days', bd?.extra_days || '0'],
+                ['Month / Year', `${monthName} ${slip.year} (${pdfMonthDays || '—'} Month Days)`, 'Leaves', slip.total_leaves || '—'],
+                ['Basic (Monthly)', `Rs. ${pdfMonthlyBasic.toFixed(2)}`, 'Absent Days', bd?.absent_days || '—'],
+                ['Status', slip.paid_mode ? 'Paid' : 'Unpaid', 'Extra Days', bd?.extra_days || '0'],
             ];
 
 
@@ -233,12 +239,12 @@ export function MobilePayslipClient({ profile }: { profile: any }) {
             });
             
             const eItems = bd ? [
-                { label: 'Basic Salary', amount: bd.basic_salary },
-                { label: 'HRA', amount: bd.hra },
-                { label: 'DA', amount: bd.da },
-                { label: 'TA', amount: bd.ta },
-                { label: 'Special Allowance', amount: bd.special_allowance },
-                { label: 'Incentive', amount: bd.incentive },
+                { label: `Basic Salary${pdfDaysSuffix}`, amount: bd.basic_salary },
+                { label: `HRA${pdfDaysSuffix}`, amount: bd.hra },
+                { label: `DA${pdfDaysSuffix}`, amount: bd.da },
+                { label: `TA${pdfDaysSuffix}`, amount: bd.ta },
+                { label: `Special Allowance${pdfDaysSuffix}`, amount: bd.special_allowance },
+                { label: `Incentive${pdfDaysSuffix}`, amount: bd.incentive },
                 ...(Number(bd.extra_day_payment) > 0 ? [{ label: 'Extra Days Payment', amount: bd.extra_day_payment }] : []),
             ].filter(ev => Number(ev.amount) > 0) : [];
             
@@ -595,13 +601,18 @@ export function MobilePayslipClient({ profile }: { profile: any }) {
                             <motion.div variants={containerVars} initial="hidden" animate="show" className="space-y-3">
                                 {payslips.map((slip: any) => {
                                     const bd = slip.salary_breakdown as Record<string, any> | null
+                                    const cardMonthDays = Number(bd?.total_working_days ?? slip.total_working_days ?? 0)
+                                    const cardWorkingDays = Number(bd?.eligible_working_days ?? Math.max(0, cardMonthDays - Number(bd?.pre_joining_days || 0)))
+                                    const cardIsProrated = Number(bd?.pre_joining_days || 0) > 0 && cardWorkingDays < cardMonthDays
+                                    const cardDaysSuffix = cardIsProrated ? ` (${cardWorkingDays}/${cardMonthDays}d)` : ''
+                                    const cardMonthlyBasic = Number(bd?.monthly_basic_salary ?? bd?.basic_salary ?? 0)
                                     const cardEarnings = bd ? [
-                                        { label: 'Basic', amount: bd.basic_salary },
-                                        { label: 'HRA', amount: bd.hra },
-                                        { label: 'DA', amount: bd.da },
-                                        { label: 'TA', amount: bd.ta },
-                                        { label: 'Special Allow.', amount: bd.special_allowance },
-                                        { label: 'Incentive', amount: bd.incentive },
+                                        { label: `Basic${cardDaysSuffix}`, amount: bd.basic_salary },
+                                        { label: `HRA${cardDaysSuffix}`, amount: bd.hra },
+                                        { label: `DA${cardDaysSuffix}`, amount: bd.da },
+                                        { label: `TA${cardDaysSuffix}`, amount: bd.ta },
+                                        { label: `Special Allow.${cardDaysSuffix}`, amount: bd.special_allowance },
+                                        { label: `Incentive${cardDaysSuffix}`, amount: bd.incentive },
                                         ...(Number(bd.extra_day_payment) > 0 ? [{ label: 'Extra Days Payment', amount: bd.extra_day_payment }] : []),
                                     ].filter(e => Number(e.amount) > 0) : []
                                     const cardDeductions = bd ? [
@@ -642,8 +653,13 @@ export function MobilePayslipClient({ profile }: { profile: any }) {
                                                     <div className="w-10 h-10 rounded-xl bg-orange-50 dark:bg-orange-500/10 flex items-center justify-center shrink-0">
                                                         <Receipt className="w-5 h-5 text-orange-600 dark:text-orange-400" />
                                                     </div>
-                                                    <div className="text-base font-black text-slate-900 dark:text-white leading-none">
-                                                        {MONTHS[slip.month - 1]} {slip.year}
+                                                    <div>
+                                                        <div className="text-base font-black text-slate-900 dark:text-white leading-none">
+                                                            {MONTHS[slip.month - 1]} {slip.year}
+                                                        </div>
+                                                        <div className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 mt-0.5">
+                                                            Month Days: {cardMonthDays || '—'}
+                                                        </div>
                                                     </div>
                                                 </div>
                                                 <div className="flex items-center gap-1.5">
@@ -685,8 +701,8 @@ export function MobilePayslipClient({ profile }: { profile: any }) {
                                              {/* Attendance Stats */}
                                              <div className="grid grid-cols-6 gap-1 pt-3 border-t border-slate-100 dark:border-slate-800 text-center">
                                                  <div className="flex flex-col items-center justify-center py-2 px-0 rounded-xl border border-slate-100 dark:border-slate-800/80 bg-slate-50/50 dark:bg-slate-800/20">
-                                                     <span className="text-[9px] font-black uppercase tracking-tighter text-slate-400 dark:text-slate-500">Month</span>
-                                                     <span className="text-sm font-black text-slate-800 dark:text-slate-200 mt-0.5">{bd?.total_working_days ?? slip.total_working_days ?? '—'}</span>
+                                                     <span className="text-[9px] font-black uppercase tracking-tighter text-slate-400 dark:text-slate-500">Work Days</span>
+                                                     <span className="text-sm font-black text-slate-800 dark:text-slate-200 mt-0.5">{cardMonthDays > 0 ? cardWorkingDays : '—'}</span>
                                                  </div>
                                                  <div className="flex flex-col items-center justify-center py-2 px-0 rounded-xl border border-emerald-100 dark:border-emerald-950/40 bg-emerald-50/30 dark:bg-emerald-950/15">
                                                      <span className="text-[9px] font-black uppercase tracking-tighter text-emerald-600/70 dark:text-emerald-500/50">Present</span>
@@ -712,6 +728,12 @@ export function MobilePayslipClient({ profile }: { profile: any }) {
 
                                             {/* Earnings & Deductions */}
                                             <div className="mt-3 pt-3 border-t border-slate-100 dark:border-slate-800 space-y-3">
+                                                {bd && (
+                                                    <div className="flex items-center justify-between px-3 py-1.5 rounded-xl bg-emerald-50/40 dark:bg-emerald-950/20 border border-emerald-200/40 dark:border-emerald-500/15 text-[11px]">
+                                                        <span className="font-semibold text-slate-500 dark:text-slate-400">Basic Salary (Monthly)</span>
+                                                        <strong className="text-slate-800 dark:text-white tabular-nums">{formatCurr(cardMonthlyBasic)}</strong>
+                                                    </div>
+                                                )}
                                                 {cardEarnings.length > 0 && (
                                                     <div>
                                                         <div className="text-[11px] font-black uppercase tracking-wider text-emerald-600 mb-1.5 flex items-center gap-1">

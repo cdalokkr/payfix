@@ -74,7 +74,7 @@ describe('SalaryService.calculatePayslipAmounts', () => {
         expect(result.isNegative).toBe(false)
     })
 
-    it('deducts pre-joining calendar days at 1x rate including Sundays and holidays (Ragini Nov 2026)', () => {
+    it('prorates earnings for eligible working days without adding pre-joining deduction (Ragini Nov 2026)', () => {
         const result = SalaryService.calculatePayslipAmounts({
             salarySetup: baseSetup(8000),
             totalWorkingDays: 30,
@@ -82,13 +82,40 @@ describe('SalaryService.calculatePayslipAmounts', () => {
             halfDays: 0,
             extraDays: 0,
             preJoiningDays: 9,
-            multiplier: 2, // Even with 2x absence penalty, pre-joining days are strictly 1x pro-rata
+            multiplier: 2, // Pre-joining exclusion never triggers absence penalty
             advances: [],
         })
 
+        expect(result.salaryBreakdownBase.monthly_basic_salary).toBe(8000)
+        expect(result.salaryBreakdownBase.monthly_gross_salary).toBe(8000)
+        expect(result.salaryBreakdownBase.total_working_days).toBe(30)
+        expect(result.salaryBreakdownBase.eligible_working_days).toBe(21)
         expect(result.salaryBreakdownBase.pre_joining_days).toBe(9)
-        expect(result.salaryBreakdownBase.pre_joining_deduction).toBe(2400)
-        expect(result.salaryBreakdownBase.absence_deduction).toBe(2400)
+        expect(result.salaryBreakdownBase.basic_salary).toBe(5600)
+        expect(result.salaryBreakdownBase.gross_salary).toBe(5600)
+        expect(result.salaryBreakdownBase.pre_joining_deduction).toBe(0)
+        expect(result.salaryBreakdownBase.absence_deduction).toBe(0)
+        expect(result.salaryBreakdownBase.net_salary).toBe(5600)
+        expect(result.salaryBreakdownBase.take_home).toBe(5600)
+    })
+
+    it('applies attendance deductions and extra day payments on top of prorated working days', () => {
+        const result = SalaryService.calculatePayslipAmounts({
+            salarySetup: baseSetup(8000),
+            totalWorkingDays: 30,
+            absentDays: 1,
+            halfDays: 0,
+            extraDays: 1,
+            preJoiningDays: 9,
+            multiplier: 1,
+            advances: [],
+        })
+
+        expect(result.salaryBreakdownBase.eligible_working_days).toBe(21)
+        expect(result.salaryBreakdownBase.gross_salary).toBe(5600)
+        expect(result.salaryBreakdownBase.extra_day_payment).toBe(266.67)
+        expect(result.salaryBreakdownBase.absent_deduction).toBe(266.67)
+        expect(result.salaryBreakdownBase.absence_deduction).toBe(266.67)
         expect(result.salaryBreakdownBase.net_salary).toBe(5600)
         expect(result.salaryBreakdownBase.take_home).toBe(5600)
     })
