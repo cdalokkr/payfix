@@ -561,6 +561,7 @@ describe('SalaryService.buildSalaryBookLedger', () => {
         })
 
         expect(book.summary.totalNetEarning).toBe(120364.45)
+        expect(book.summary.totalTakeHome).toBe(104164.45)
         expect(book.summary.totalAdvancesTaken).toBe(95000)
         expect(book.summary.totalPaid).toBe(0)
         expect(book.summary.pendingAdvanceBalance).toBe(78800)
@@ -589,6 +590,7 @@ describe('SalaryService.getMyPaybook', () => {
                 totalGrossEarning: 148703.24,
                 totalDeductions: 26715.48,
                 totalNetEarning: 121987.74,
+                totalTakeHome: 25364.45,
                 totalAdvancesTaken: 96623.29,
                 totalAdvanceRecovered: 96623.29,
                 totalPaid: 0,

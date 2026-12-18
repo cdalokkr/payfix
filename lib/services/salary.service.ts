@@ -2455,6 +2455,7 @@ export class SalaryService {
         let periodGross = 0
         let periodDeductions = 0
         let periodNet = 0
+        let periodTakeHome = 0
         let periodAdvances = 0
         let periodAdvanceRecovered = 0
         let periodPaid = 0
@@ -2482,6 +2483,7 @@ export class SalaryService {
                 periodGross += ev.grossEarning
                 periodDeductions += ev.deduction
                 periodNet += ev.netEarning
+                periodTakeHome += ev.takeHome
                 periodAdvances += ev.advanceTaken
                 periodAdvanceRecovered += ev.advanceRecovered
                 periodPaid += ev.paidAmount
@@ -2510,6 +2512,7 @@ export class SalaryService {
                 totalGrossEarning: Number(periodGross.toFixed(2)),
                 totalDeductions: Number(periodDeductions.toFixed(2)),
                 totalNetEarning: Number(periodNet.toFixed(2)),
+                totalTakeHome: Number(periodTakeHome.toFixed(2)),
                 totalAdvancesTaken: Number(periodAdvances.toFixed(2)),
                 totalAdvanceRecovered: Number(periodAdvanceRecovered.toFixed(2)),
                 totalPaid: Number(periodPaid.toFixed(2)),

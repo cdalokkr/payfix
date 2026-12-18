@@ -192,11 +192,13 @@ export function SalaryBookManagement() {
                     `${entry.title} — ${entry.particulars}`,
                     entry.grossEarning > 0 ? `Rs. ${entry.grossEarning.toFixed(2)}` : "—",
                     entry.deduction > 0 ? `Rs. ${entry.deduction.toFixed(2)}` : "—",
-                    entry.netEarning > 0 ? `Rs. ${entry.netEarning.toFixed(2)}` : "—",
-                    drAmt > 0 ? `Rs. ${drAmt.toFixed(2)}` : "—",
                     entry.advanceRecovered > 0
                         ? `Rs. ${entry.advanceRecovered.toFixed(2)}${entry.carryForwardGenerated > 0 ? ` (CF: ${entry.carryForwardGenerated.toFixed(2)})` : ""}`
                         : "—",
+                    entry.type === "salary"
+                        ? `Rs. ${entry.takeHome.toFixed(2)}${entry.advanceRecovered > 0 ? ` (Cr: +${entry.netEarning.toFixed(2)})` : ""}`
+                        : "—",
+                    drAmt > 0 ? `Rs. ${drAmt.toFixed(2)}` : "—",
                     `Rs. ${entry.runningBalance.toFixed(2)}`,
                 ])
             }
@@ -209,9 +211,9 @@ export function SalaryBookManagement() {
                     "Particulars",
                     "Gross Earning",
                     "Deduction",
-                    "Net Salary (+)",
+                    "Adv. Recovery / CF",
+                    "Net Salary",
                     "Adv / Paid (-)",
-                    "Adv. Recovery",
                     "Balance",
                 ]],
                 body: rows,
@@ -536,9 +538,9 @@ export function SalaryBookManagement() {
                                     <th className="px-3 py-3">Type & Particulars</th>
                                     <th className="px-3 py-3 text-right whitespace-nowrap">Gross Earning</th>
                                     <th className="px-3 py-3 text-right whitespace-nowrap">Deduction</th>
-                                    <th className="px-3 py-3 text-right whitespace-nowrap">Net Salary (Cr +)</th>
-                                    <th className="px-3 py-3 text-right whitespace-nowrap">Adv / Paid (Dr −)</th>
                                     <th className="px-3 py-3 text-right whitespace-nowrap">Adv. Recovery / CF</th>
+                                    <th className="px-3 py-3 text-right whitespace-nowrap">Net Salary</th>
+                                    <th className="px-3 py-3 text-right whitespace-nowrap">Adv / Paid (Dr −)</th>
                                     <th className="px-3 py-3 text-right whitespace-nowrap">Balance</th>
                                 </tr>
                             </thead>
@@ -618,11 +620,6 @@ export function SalaryBookManagement() {
                                                     <div className="text-[11px] text-muted-foreground mt-1 break-words whitespace-pre-line">
                                                         {entry.particulars}
                                                     </div>
-                                                    {entry.type === "salary" && (
-                                                        <div className="text-[10px] text-muted-foreground mt-0.5">
-                                                            Slip Take-Home: <span className="font-semibold text-foreground">{formatCurr(entry.takeHome)}</span>
-                                                        </div>
-                                                    )}
                                                 </td>
 
                                                 {/* Gross Earning */}
@@ -633,22 +630,6 @@ export function SalaryBookManagement() {
                                                 {/* Deduction */}
                                                 <td className="px-3 py-3 text-right tabular-nums whitespace-nowrap align-top font-medium text-rose-600">
                                                     {entry.deduction > 0 ? formatCurr(entry.deduction) : "—"}
-                                                </td>
-
-                                                {/* Net Salary (Cr +) */}
-                                                <td className="px-3 py-3 text-right tabular-nums whitespace-nowrap align-top font-bold text-emerald-600">
-                                                    {entry.netEarning > 0 ? `+${formatCurr(entry.netEarning)}` : "—"}
-                                                </td>
-
-                                                {/* Advance / Paid (Dr -) */}
-                                                <td className="px-3 py-3 text-right tabular-nums whitespace-nowrap align-top font-bold">
-                                                    {debitAmt > 0 ? (
-                                                        <span className={entry.type === "advance" ? "text-rose-600" : "text-blue-600"}>
-                                                            -{formatCurr(debitAmt)}
-                                                        </span>
-                                                    ) : (
-                                                        <span className="text-muted-foreground font-normal">—</span>
-                                                    )}
                                                 </td>
 
                                                 {/* Adv. Recovery / Carry Forward */}
@@ -671,6 +652,35 @@ export function SalaryBookManagement() {
                                                         </div>
                                                     ) : (
                                                         <span className="text-muted-foreground">—</span>
+                                                    )}
+                                                </td>
+
+                                                {/* Net Salary (Matches Salary Slip Take-Home; Ledger Cr shown when advances adjusted) */}
+                                                <td className="px-3 py-3 text-right tabular-nums whitespace-nowrap align-top">
+                                                    {entry.type === "salary" ? (
+                                                        <div>
+                                                            <div className="font-bold text-emerald-600">
+                                                                {formatCurr(entry.takeHome)}
+                                                            </div>
+                                                            {entry.advanceRecovered > 0 && (
+                                                                <div className="text-[10px] font-medium text-emerald-700/80 dark:text-emerald-400/80">
+                                                                    Cr: +{formatCurr(entry.netEarning)}
+                                                                </div>
+                                                            )}
+                                                        </div>
+                                                    ) : (
+                                                        <span className="text-muted-foreground">—</span>
+                                                    )}
+                                                </td>
+
+                                                {/* Advance / Paid (Dr -) */}
+                                                <td className="px-3 py-3 text-right tabular-nums whitespace-nowrap align-top font-bold">
+                                                    {debitAmt > 0 ? (
+                                                        <span className={entry.type === "advance" ? "text-rose-600" : "text-blue-600"}>
+                                                            -{formatCurr(debitAmt)}
+                                                        </span>
+                                                    ) : (
+                                                        <span className="text-muted-foreground font-normal">—</span>
                                                     )}
                                                 </td>
 
@@ -703,22 +713,27 @@ export function SalaryBookManagement() {
                                         <td className="px-3 py-3.5 uppercase tracking-wider text-[10px] text-muted-foreground" colSpan={2}>
                                             Period Totals {typeFilter !== "all" ? "(Full Period)" : ""}
                                         </td>
-                                        <td className="px-3 py-3.5 text-right tabular-nums whitespace-nowrap">
+                                        <td className="px-3 py-3.5 text-right tabular-nums whitespace-nowrap align-top">
                                             {formatCurr(summary.totalGrossEarning)}
                                         </td>
-                                        <td className="px-3 py-3.5 text-right tabular-nums whitespace-nowrap text-rose-600">
+                                        <td className="px-3 py-3.5 text-right tabular-nums whitespace-nowrap text-rose-600 align-top">
                                             {formatCurr(summary.totalDeductions)}
                                         </td>
-                                        <td className="px-3 py-3.5 text-right tabular-nums whitespace-nowrap text-emerald-600">
-                                            {summary.totalNetEarning > 0 ? `+${formatCurr(summary.totalNetEarning)}` : formatCurr(0)}
+                                        <td className="px-3 py-3.5 text-right tabular-nums whitespace-nowrap text-amber-600 align-top">
+                                            {formatCurr(summary.totalAdvanceRecovered)}
                                         </td>
-                                        <td className="px-3 py-3.5 text-right tabular-nums whitespace-nowrap text-rose-600">
+                                        <td className="px-3 py-3.5 text-right tabular-nums whitespace-nowrap text-emerald-600 align-top">
+                                            <div>{formatCurr(summary.totalTakeHome ?? 0)}</div>
+                                            {summary.totalAdvanceRecovered > 0 && (
+                                                <div className="text-[10px] font-semibold text-emerald-700/80 dark:text-emerald-400/80">
+                                                    Cr: +{formatCurr(summary.totalNetEarning)}
+                                                </div>
+                                            )}
+                                        </td>
+                                        <td className="px-3 py-3.5 text-right tabular-nums whitespace-nowrap text-rose-600 align-top">
                                             {summary.totalAdvancesTaken + summary.totalPaid > 0
                                                 ? `-${formatCurr(summary.totalAdvancesTaken + summary.totalPaid)}`
                                                 : formatCurr(0)}
-                                        </td>
-                                        <td className="px-3 py-3.5 text-right tabular-nums whitespace-nowrap text-amber-600">
-                                            {formatCurr(summary.totalAdvanceRecovered)}
                                         </td>
                                         <td className={cn(
                                             "px-3 py-3.5 text-right tabular-nums whitespace-nowrap",

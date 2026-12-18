@@ -176,7 +176,14 @@ export function PayslipGeneration({ basePath }: { basePath: string }) {
 
     const formatCurrency = (val: string | number | null | undefined) => {
         const num = Number(val) || 0
-        return new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(num)
+        const abs = Math.abs(num)
+        const formatted = new Intl.NumberFormat('en-IN', {
+            style: 'currency',
+            currency: 'INR',
+            minimumFractionDigits: abs % 1 === 0 ? 0 : 2,
+            maximumFractionDigits: 2,
+        }).format(abs)
+        return num < 0 ? `-${formatted}` : formatted
     }
 
     const roleBadge = (role: string) => {
@@ -485,7 +492,7 @@ export function PayslipGeneration({ basePath }: { basePath: string }) {
 
                                             {isGenerated && (
                                                 <div className="grid grid-cols-2 gap-y-2 gap-x-2 text-[10px] mt-2 bg-muted/20 p-2 rounded-md">
-                                                    <div><span className="text-muted-foreground mr-1">Gross:</span><span className="font-medium">{formatCurrency(s.gross_salary)}</span></div>
+                                                    <div><span className="text-muted-foreground mr-1">Gross:</span><span className="font-medium">{formatCurrency(Number(bd?.gross_salary ?? s.gross_salary ?? 0) + Number(bd?.extra_day_payment || 0))}</span></div>
                                                     <div><span className="text-muted-foreground mr-1">Deductions:</span><span className="font-medium text-rose-600">{formatCurrency(Number(s.absence_deduction || 0) + Number(bd?.other_deductions || 0))}</span></div>
                                                     <div><span className="text-muted-foreground mr-1">Adv. Rec:</span><span className="font-medium text-amber-600">{Number(s.advance_recovery) > 0 ? formatCurrency(s.advance_recovery) : '—'}</span></div>
                                                     <div><span className="text-muted-foreground mr-1">Take-Home:</span><span className="font-medium text-emerald-600">{formatCurrency(s.take_home)}</span></div>
@@ -562,7 +569,16 @@ export function PayslipGeneration({ basePath }: { basePath: string }) {
                                                 <span className="text-muted-foreground">{s.total_working_days}</span> / <span className="font-bold text-emerald-600">{s.total_present_days}</span> / <span className="text-orange-500 font-semibold">{s.total_half_days}</span> / <span className="font-bold text-rose-600">{s.total_absent_days}</span> / <span className="text-muted-foreground">{s.total_leaves}</span> / <span className="text-amber-600 font-semibold">{(s.salary_breakdown as any)?.extra_days || 0}</span>
                                             </td>
                                             <td className="p-3 text-right font-medium">
-                                                {isGenerated ? formatCurrency(s.gross_salary) : <span className="text-muted-foreground/40">—</span>}
+                                                {isGenerated ? (
+                                                    <div>
+                                                        <div>{formatCurrency(Number(bd?.gross_salary ?? s.gross_salary ?? 0) + Number(bd?.extra_day_payment || 0))}</div>
+                                                        {Number(bd?.extra_day_payment) > 0 && (
+                                                            <div className="text-[10px] text-amber-600 font-normal">
+                                                                incl. +{formatCurrency(bd?.extra_day_payment)} Ex
+                                                            </div>
+                                                        )}
+                                                    </div>
+                                                ) : <span className="text-muted-foreground/40">—</span>}
                                             </td>
                                             <td className="p-3 text-right font-medium text-rose-600">
                                                 {isGenerated ? formatCurrency(Number(s.absence_deduction || 0) + Number(bd?.other_deductions || 0)) : <span className="text-muted-foreground/40">—</span>}
