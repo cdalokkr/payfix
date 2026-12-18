@@ -220,7 +220,7 @@ export function MobilePayslipClient({ profile }: { profile: any }) {
                 ['Employee Name', profile.full_name || '—', 'Working Days', pdfWorkingDays || '—'],
                 ['Designation', profile.designation?.name || '—', 'Present Days', slip.total_present_days || '—'],
                 ['Email', profile.email || '—', 'Half Days', bd?.half_days || '0'],
-                ['Month / Year', `${monthName} ${slip.year} (${pdfMonthDays || '—'} Month Days)`, 'Leaves', slip.total_leaves || '—'],
+                ['Month / Year', `${monthName} ${slip.year} (${pdfMonthDays || '—'} Days)`, 'Leaves', slip.total_leaves || '—'],
                 ['Basic (Monthly)', `Rs. ${pdfMonthlyBasic.toFixed(2)}`, 'Absent Days', bd?.absent_days || '—'],
                 ['Status', slip.paid_mode ? 'Paid' : 'Unpaid', 'Extra Days', bd?.extra_days || '0'],
             ];

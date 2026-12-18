@@ -673,8 +673,8 @@ export function PayslipGeneration({ basePath }: { basePath: string }) {
 
                 {/* Payslip Detail Dialog — A4 Salary Slip */}
                 <Dialog open={!!viewPayslipId} onOpenChange={(open) => !open && setViewPayslipId(null)}>
-                    <DialogContent className="max-w-[820px] max-h-[90vh] flex flex-col p-0 overflow-hidden">
-                        <DialogHeader className="px-6 pt-5 pb-3 border-b border-border/50 shrink-0">
+                    <DialogContent className="sm:max-w-[820px] w-[95vw] max-h-[92vh] flex flex-col p-0 overflow-hidden">
+                        <DialogHeader className="px-5 pt-4 pb-2.5 border-b border-border/50 shrink-0">
                             <DialogTitle className="flex items-center gap-2">
                                 <Receipt className="h-5 w-5 text-primary" />
                                 Salary Slip
@@ -762,7 +762,7 @@ export function PayslipGeneration({ basePath }: { basePath: string }) {
                                                 </div>
                                                 <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '13px', padding: '3px 0' }}>
                                                     <span style={{ opacity: 0.6 }}>Month / Year</span>
-                                                    <span style={{ fontWeight: 600 }}>{MONTHS[month - 1]} {year} ({monthDaysCount} Month Days)</span>
+                                                    <span style={{ fontWeight: 600 }}>{MONTHS[month - 1]} {year} ({monthDaysCount} Days)</span>
                                                 </div>
                                                 <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '13px', padding: '3px 0' }}>
                                                     <span style={{ opacity: 0.6 }}>Working Days</span>
@@ -805,7 +805,7 @@ export function PayslipGeneration({ basePath }: { basePath: string }) {
                                                     Basic Salary (Monthly): {formatCurrency(monthlyBasicSalary)}
                                                     {monthlyGrossSalary > monthlyBasicSalary ? ` · Monthly Gross: ${formatCurrency(monthlyGrossSalary)}` : ''}
                                                 </span>
-                                                <span>Working Days: {workingDaysCount} / {monthDaysCount} Month Days</span>
+                                                <span>Working Days: {workingDaysCount} / {monthDaysCount} Days</span>
                                             </div>
 
                                             {/* Earnings & Deductions — Side by Side Table */}
@@ -959,110 +959,108 @@ export function PayslipGeneration({ basePath }: { basePath: string }) {
                                     </div>
                                 </div>
 
-                                {/* Premium On-Screen Interactive Dashboard View */}
-                                <div className="flex-1 overflow-y-auto p-6 pb-24 space-y-6">
-                                    {/* Glassmorphic Header */}
-                                    <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-muted/30 border border-border/50 p-4 rounded-2xl">
-                                        <div className="flex items-center gap-3">
-                                            <div className="h-12 w-12 rounded-xl bg-orange-500/10 flex items-center justify-center border border-orange-500/20 text-orange-600 font-bold text-lg">
+                                {/* Premium On-Screen Interactive A4-Proportioned View */}
+                                <div className="flex-1 overflow-y-auto p-5 space-y-3.5">
+                                    {/* Modern Header Card */}
+                                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-muted/30 border border-border/60 px-4 py-3 rounded-2xl">
+                                        <div className="flex items-center gap-3 min-w-0">
+                                            <div className="h-11 w-11 rounded-xl bg-orange-500/10 flex items-center justify-center border border-orange-500/20 text-orange-600 font-bold text-base shrink-0">
                                                 {payslipDetail.profile?.full_name?.charAt(0) || 'E'}
                                             </div>
-                                            <div>
-                                                <h3 className="font-bold text-base leading-none">{payslipDetail.profile?.full_name || '—'}</h3>
-                                                <p className="text-xs text-muted-foreground mt-1">{payslipDetail.profile?.designation?.name || '—'}</p>
-                                                <p className="text-[10px] text-muted-foreground mt-0.5">{payslipDetail.profile?.email}</p>
+                                            <div className="min-w-0">
+                                                <h3 className="font-bold text-base leading-tight truncate">{payslipDetail.profile?.full_name || '—'}</h3>
+                                                <p className="text-xs text-muted-foreground mt-0.5">{payslipDetail.profile?.designation?.name || '—'} <span className="mx-1 opacity-40">•</span> <span className="text-[11px]">{payslipDetail.profile?.email}</span></p>
                                             </div>
                                         </div>
-                                        <div className="flex flex-col md:items-end justify-center">
-                                            <Badge variant="outline" className="bg-orange-500/10 text-orange-600 border-orange-500/25 text-[10px] px-2 py-0.5 font-bold tracking-widest uppercase">
-                                                {MONTHS[month - 1]} {year}
+                                        <div className="flex flex-row sm:flex-col items-center sm:items-end justify-between sm:justify-center gap-1.5 shrink-0">
+                                            <Badge variant="outline" className="bg-orange-500/10 text-orange-600 border-orange-500/25 text-[11px] px-2.5 py-0.5 font-bold tracking-wide uppercase">
+                                                {MONTHS[month - 1]} {year} ({monthDaysCount} Days)
                                             </Badge>
-                                            <span className="text-[11px] font-semibold text-muted-foreground mt-1">
-                                                Month Days: <strong className="text-foreground">{monthDaysCount}</strong>
+                                            <span className="text-[10px] font-medium text-muted-foreground">
+                                                Status: <strong className={displayPaidMode ? "text-emerald-600" : "text-amber-600"}>{displayPaidMode ? 'Paid' : 'Generated'}</strong>
                                             </span>
-                                            <span className="text-[10px] text-muted-foreground mt-0.5">Status: Generated</span>
                                         </div>
                                     </div>
 
-                                    {/* Attendance Stats Cards */}
-                                    <div className="grid grid-cols-3 md:grid-cols-6 gap-3">
-                                        <div className="bg-card border border-border/40 p-3 rounded-xl text-center flex flex-col justify-between min-h-[85px]">
-                                            <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider min-h-[28px] flex items-center justify-center leading-tight">Working Days</span>
-                                            <span className="text-lg font-bold text-slate-800 dark:text-slate-200 mt-auto block">{workingDaysCount}</span>
+                                    {/* Attendance Stats Strip */}
+                                    <div className="grid grid-cols-3 sm:grid-cols-6 gap-2.5">
+                                        <div className="bg-card border border-border/50 px-2.5 py-2.5 rounded-xl text-center flex flex-col justify-between">
+                                            <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider leading-tight">Working Days</span>
+                                            <span className="text-lg font-bold text-slate-800 dark:text-slate-200 mt-1 block tabular-nums">{workingDaysCount}</span>
                                         </div>
-                                        <div className="bg-card border border-border/40 p-3 rounded-xl text-center flex flex-col justify-between min-h-[85px]">
-                                            <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider min-h-[28px] flex items-center justify-center leading-tight">Present</span>
-                                            <span className="text-lg font-bold text-emerald-600 mt-auto block">{payslipDetail.total_present_days}</span>
+                                        <div className="bg-card border border-border/50 px-2.5 py-2.5 rounded-xl text-center flex flex-col justify-between">
+                                            <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider leading-tight">Present</span>
+                                            <span className="text-lg font-bold text-emerald-600 mt-1 block tabular-nums">{payslipDetail.total_present_days}</span>
                                         </div>
-                                        <div className="bg-card border border-border/40 p-3 rounded-xl text-center flex flex-col justify-between min-h-[85px]">
-                                            <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider min-h-[28px] flex items-center justify-center leading-tight">Half Days</span>
-                                            <span className="text-lg font-bold text-orange-600 mt-auto block">{breakdown.half_days || 0}</span>
+                                        <div className="bg-card border border-border/50 px-2.5 py-2.5 rounded-xl text-center flex flex-col justify-between">
+                                            <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider leading-tight">Half Days</span>
+                                            <span className="text-lg font-bold text-orange-600 mt-1 block tabular-nums">{breakdown.half_days || 0}</span>
                                         </div>
-                                        <div className="bg-card border border-border/40 p-3 rounded-xl text-center flex flex-col justify-between min-h-[85px]">
-                                            <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider min-h-[28px] flex items-center justify-center leading-tight">Leaves</span>
-                                            <span className="text-lg font-bold text-blue-600 mt-auto block">{payslipDetail.total_leaves}</span>
+                                        <div className="bg-card border border-border/50 px-2.5 py-2.5 rounded-xl text-center flex flex-col justify-between">
+                                            <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider leading-tight">Leaves</span>
+                                            <span className="text-lg font-bold text-blue-600 mt-1 block tabular-nums">{payslipDetail.total_leaves}</span>
                                         </div>
-                                        <div className="bg-card border border-border/40 p-3 rounded-xl text-center flex flex-col justify-between min-h-[85px]">
-                                            <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider min-h-[28px] flex items-center justify-center leading-tight">Absent</span>
-                                            <span className="text-lg font-bold text-rose-600 mt-auto block">{breakdown.absent_days}</span>
+                                        <div className="bg-card border border-border/50 px-2.5 py-2.5 rounded-xl text-center flex flex-col justify-between">
+                                            <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider leading-tight">Absent</span>
+                                            <span className="text-lg font-bold text-rose-600 mt-1 block tabular-nums">{breakdown.absent_days}</span>
                                         </div>
-                                        <div className="bg-card border border-border/40 p-3 rounded-xl text-center flex flex-col justify-between min-h-[85px]">
-                                            <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider min-h-[28px] flex items-center justify-center leading-tight">Extra Days</span>
-                                            <span className="text-lg font-bold text-amber-600 mt-auto block">{breakdown.extra_days || 0}</span>
+                                        <div className="bg-card border border-border/50 px-2.5 py-2.5 rounded-xl text-center flex flex-col justify-between">
+                                            <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider leading-tight">Extra Days</span>
+                                            <span className="text-lg font-bold text-amber-600 mt-1 block tabular-nums">{breakdown.extra_days || 0}</span>
                                         </div>
                                     </div>
 
-
-                                    {/* Earnings & Deductions Tables */}
-                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
-                                        {/* Basic Salary (Monthly) + Earnings */}
-                                        <div className="space-y-2">
-                                            <div className="flex items-center justify-between px-4 py-2 rounded-xl bg-emerald-50/40 dark:bg-emerald-950/20 border border-emerald-500/15 text-xs">
-                                                <div>
-                                                    <span className="font-semibold text-muted-foreground">Basic Salary (Monthly)</span>
-                                                    {monthlyGrossSalary > monthlyBasicSalary && (
-                                                        <span className="block text-[10px] text-muted-foreground/80">
-                                                            Monthly Gross: {formatCurrency(monthlyGrossSalary)}
-                                                        </span>
-                                                    )}
-                                                </div>
-                                                <span className="font-bold text-foreground tabular-nums text-sm">
-                                                    {formatCurrency(monthlyBasicSalary)}
-                                                </span>
+                                    {/* Monthly Basic Reference Bar + Aligned Side-by-Side Earnings & Deductions */}
+                                    <div className="space-y-2.5">
+                                        <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 rounded-xl bg-emerald-50/50 dark:bg-emerald-950/20 border border-emerald-500/20 text-xs">
+                                            <div className="flex items-center gap-2 flex-wrap">
+                                                <span className="font-semibold text-muted-foreground">Basic Salary (Monthly):</span>
+                                                <span className="font-bold text-foreground tabular-nums text-sm">{formatCurrency(monthlyBasicSalary)}</span>
+                                                {monthlyGrossSalary > monthlyBasicSalary && (
+                                                    <span className="text-[11px] text-muted-foreground">
+                                                        (Monthly Gross: <strong className="text-foreground">{formatCurrency(monthlyGrossSalary)}</strong>)
+                                                    </span>
+                                                )}
                                             </div>
+                                            <div className="text-xs font-medium text-muted-foreground">
+                                                Working Days: <strong className="text-foreground tabular-nums">{workingDaysCount} / {monthDaysCount} Days</strong>
+                                            </div>
+                                        </div>
 
-                                            <div className="bg-emerald-50/10 dark:bg-emerald-500/5 rounded-2xl border border-emerald-500/10 overflow-hidden">
+                                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 items-stretch">
+                                            {/* Earnings */}
+                                            <div className="bg-emerald-50/10 dark:bg-emerald-500/5 rounded-2xl border border-emerald-500/15 overflow-hidden flex flex-col">
                                                 <div className="bg-emerald-500/10 dark:bg-emerald-500/15 px-4 py-2 border-b border-emerald-500/10 font-bold text-xs text-emerald-700 dark:text-emerald-400 uppercase tracking-wider flex items-center gap-1.5">
                                                     <TrendingUp className="h-4 w-4" /> Earnings
                                                 </div>
-                                                <div className="divide-y divide-emerald-500/10">
+                                                <div className="divide-y divide-emerald-500/10 flex-1">
                                                     {earningsItems.map((item, i) => (
-                                                        <div key={i} className="flex justify-between px-4 py-2.5 text-sm font-medium">
+                                                        <div key={i} className="flex justify-between items-center gap-2 px-4 py-2 text-sm font-medium">
                                                             <span className="text-muted-foreground">{item.label}</span>
-                                                            <span className="font-bold tabular-nums">{formatCurrency(item.amount)}</span>
+                                                            <span className="font-bold tabular-nums whitespace-nowrap">{formatCurrency(item.amount)}</span>
                                                         </div>
                                                     ))}
-                                                    <div className="flex justify-between px-4 py-3 bg-emerald-500/10 font-bold text-sm text-emerald-800 dark:text-emerald-400">
-                                                        <span>Total Earnings</span>
-                                                        <span className="tabular-nums">{formatCurrency(totalEarnings)}</span>
-                                                    </div>
+                                                </div>
+                                                <div className="flex justify-between items-center px-4 py-2.5 bg-emerald-500/10 border-t border-emerald-500/15 font-bold text-sm text-emerald-800 dark:text-emerald-400 mt-auto">
+                                                    <span>Total Earnings</span>
+                                                    <span className="tabular-nums">{formatCurrency(totalEarnings)}</span>
                                                 </div>
                                             </div>
-                                        </div>
 
-                                        {/* Deductions */}
-                                        <div className="bg-rose-50/10 dark:bg-rose-500/5 rounded-2xl border border-rose-500/10 overflow-hidden">
-                                            <div className="bg-rose-500/10 dark:bg-rose-500/15 px-4 py-2 border-b border-rose-500/10 font-bold text-xs text-rose-700 dark:text-rose-400 uppercase tracking-wider flex items-center gap-1.5">
-                                                <TrendingDown className="h-4 w-4" /> Deductions
-                                            </div>
-                                            <div className="divide-y divide-rose-500/10">
-                                                {deductionItems.map((item, i) => (
-                                                    <div key={i} className="flex justify-between px-4 py-2.5 text-sm font-medium">
-                                                        <span className="text-muted-foreground">{item.label}</span>
-                                                        <span className="font-bold text-rose-600 dark:text-rose-400 tabular-nums">{formatCurrency(item.amount)}</span>
-                                                    </div>
-                                                ))}
-                                                <div className="flex justify-between px-4 py-3 bg-rose-500/10 font-bold text-sm text-rose-800 dark:text-rose-400">
+                                            {/* Deductions */}
+                                            <div className="bg-rose-50/10 dark:bg-rose-500/5 rounded-2xl border border-rose-500/15 overflow-hidden flex flex-col">
+                                                <div className="bg-rose-500/10 dark:bg-rose-500/15 px-4 py-2 border-b border-rose-500/10 font-bold text-xs text-rose-700 dark:text-rose-400 uppercase tracking-wider flex items-center gap-1.5">
+                                                    <TrendingDown className="h-4 w-4" /> Deductions
+                                                </div>
+                                                <div className="divide-y divide-rose-500/10 flex-1">
+                                                    {deductionItems.map((item, i) => (
+                                                        <div key={i} className="flex justify-between items-center gap-2 px-4 py-2 text-sm font-medium">
+                                                            <span className="text-muted-foreground">{item.label}</span>
+                                                            <span className="font-bold text-rose-600 dark:text-rose-400 tabular-nums whitespace-nowrap">{formatCurrency(item.amount)}</span>
+                                                        </div>
+                                                    ))}
+                                                </div>
+                                                <div className="flex justify-between items-center px-4 py-2.5 bg-rose-500/10 border-t border-rose-500/15 font-bold text-sm text-rose-800 dark:text-rose-400 mt-auto">
                                                     <span>Total Deductions</span>
                                                     <span className="tabular-nums text-rose-600 dark:text-rose-400">{formatCurrency(totalDeductions)}</span>
                                                 </div>
@@ -1071,16 +1069,16 @@ export function PayslipGeneration({ basePath }: { basePath: string }) {
                                     </div>
 
                                     {/* Net Pay Gradient Hero Card */}
-                                    <div className="relative overflow-hidden bg-gradient-to-r from-orange-500 to-rose-600 p-5 rounded-2xl text-white shadow-lg shadow-orange-500/10 flex flex-col md:flex-row justify-between items-start md:items-center gap-3">
+                                    <div className="relative overflow-hidden bg-gradient-to-r from-orange-500 to-rose-600 px-5 py-3.5 rounded-2xl text-white shadow-lg shadow-orange-500/10 flex flex-col md:flex-row justify-between items-start md:items-center gap-2">
                                         <div>
-                                            <span className="text-[10px] font-black uppercase tracking-wider opacity-80 block mb-1">Net Take-Home Salary</span>
+                                            <span className="text-[10px] font-black uppercase tracking-wider opacity-85 block mb-0.5">Net Take-Home Salary</span>
                                             <div className="flex items-baseline gap-3 flex-wrap">
-                                                <h2 className="text-3xl font-black tracking-tight shrink-0">{formatCurrency(breakdown.take_home)}</h2>
-                                                <p className="text-xs opacity-75 font-medium italic text-left break-words max-w-xs md:max-w-md">({numberToWords(Number(breakdown.take_home || 0))})</p>
+                                                <h2 className="text-2xl font-black tracking-tight shrink-0">{formatCurrency(breakdown.take_home)}</h2>
+                                                <p className="text-xs opacity-85 font-medium italic text-left">({numberToWords(Number(breakdown.take_home || 0))})</p>
                                             </div>
                                         </div>
                                         {Number(breakdown.carry_forward || 0) > 0 && (
-                                            <div className="bg-white/10 border border-white/20 p-3 rounded-xl max-w-xs text-xs backdrop-blur-sm self-stretch md:self-auto">
+                                            <div className="bg-white/10 border border-white/20 px-3 py-2 rounded-xl max-w-xs text-xs backdrop-blur-sm self-stretch md:self-auto">
                                                 <strong>Note:</strong> Deductions exceeded earnings by {formatCurrency(breakdown.carry_forward)}. This amount is carried forward as a deficit.
                                             </div>
                                         )}
@@ -1088,7 +1086,7 @@ export function PayslipGeneration({ basePath }: { basePath: string }) {
 
                                     {/* Payment Details Card */}
                                     {displayPaidMode ? (
-                                        <div className="bg-emerald-50/50 dark:bg-emerald-500/5 border border-emerald-500/20 rounded-2xl p-4 space-y-3">
+                                        <div className="bg-emerald-50/50 dark:bg-emerald-500/5 border border-emerald-500/20 rounded-2xl px-4 py-3 space-y-2">
                                             <div className="flex items-center justify-between">
                                                 <h4 className="text-xs font-black uppercase tracking-wider text-emerald-700 dark:text-emerald-400 flex items-center gap-1.5">
                                                     <CheckCircle className="h-4 w-4 text-emerald-600" /> Payment Recorded
@@ -1132,7 +1130,7 @@ export function PayslipGeneration({ basePath }: { basePath: string }) {
                                             )}
                                         </div>
                                     ) : (
-                                        <div className="bg-slate-500/5 border border-dashed border-border rounded-2xl p-4 flex flex-col md:flex-row justify-between items-start md:items-center gap-3">
+                                        <div className="bg-slate-500/5 border border-dashed border-border rounded-2xl px-4 py-3 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
                                             <div>
                                                 <h4 className="text-xs font-black uppercase tracking-wider text-muted-foreground">Payment Pending</h4>
                                                 <p className="text-xs text-muted-foreground mt-0.5">This generated payslip has not been marked as paid yet.</p>
@@ -1148,7 +1146,7 @@ export function PayslipGeneration({ basePath }: { basePath: string }) {
                                     )}
                                 </div>
 
-                                <div className="flex justify-end gap-2 px-6 pb-5 pt-3 border-t border-border/50 shrink-0">
+                                <div className="flex justify-end gap-2 px-5 py-3 border-t border-border/50 shrink-0 bg-background">
                                     <Button variant="outline" size="sm" onClick={handlePrint}>
                                         <Printer className="h-4 w-4 mr-1" />Print A4 Slip
                                     </Button>
