@@ -213,7 +213,7 @@ export function MobilePayslipClient({ profile }: { profile: any }) {
             const pdfMonthDays = Number(bd?.total_working_days || slip.total_working_days || 0);
             const pdfWorkingDays = Number(bd?.eligible_working_days ?? Math.max(0, pdfMonthDays - Number(bd?.pre_joining_days || 0)));
             const pdfIsProrated = Number(bd?.pre_joining_days || 0) > 0 && pdfWorkingDays < pdfMonthDays;
-            const pdfDaysSuffix = pdfIsProrated ? ` (${pdfWorkingDays}/${pdfMonthDays} Days)` : '';
+            const pdfDaysSuffix = pdfIsProrated ? ` (${pdfWorkingDays} Days)` : '';
             const pdfMonthlyBasic = Number(bd?.monthly_basic_salary ?? bd?.basic_salary ?? 0);
 
             const tableBodyRows = [
@@ -239,7 +239,7 @@ export function MobilePayslipClient({ profile }: { profile: any }) {
             });
             
             const eItems = bd ? [
-                { label: `Basic Salary${pdfDaysSuffix}`, amount: bd.basic_salary },
+                { label: pdfIsProrated ? `Salary (${pdfWorkingDays} Days)` : 'Basic Salary', amount: bd.basic_salary },
                 { label: `HRA${pdfDaysSuffix}`, amount: bd.hra },
                 { label: `DA${pdfDaysSuffix}`, amount: bd.da },
                 { label: `TA${pdfDaysSuffix}`, amount: bd.ta },
@@ -604,10 +604,10 @@ export function MobilePayslipClient({ profile }: { profile: any }) {
                                     const cardMonthDays = Number(bd?.total_working_days ?? slip.total_working_days ?? 0)
                                     const cardWorkingDays = Number(bd?.eligible_working_days ?? Math.max(0, cardMonthDays - Number(bd?.pre_joining_days || 0)))
                                     const cardIsProrated = Number(bd?.pre_joining_days || 0) > 0 && cardWorkingDays < cardMonthDays
-                                    const cardDaysSuffix = cardIsProrated ? ` (${cardWorkingDays}/${cardMonthDays}d)` : ''
+                                    const cardDaysSuffix = cardIsProrated ? ` (${cardWorkingDays} Days)` : ''
                                     const cardMonthlyBasic = Number(bd?.monthly_basic_salary ?? bd?.basic_salary ?? 0)
                                     const cardEarnings = bd ? [
-                                        { label: `Basic${cardDaysSuffix}`, amount: bd.basic_salary },
+                                        { label: cardIsProrated ? `Salary (${cardWorkingDays} Days)` : 'Basic', amount: bd.basic_salary },
                                         { label: `HRA${cardDaysSuffix}`, amount: bd.hra },
                                         { label: `DA${cardDaysSuffix}`, amount: bd.da },
                                         { label: `TA${cardDaysSuffix}`, amount: bd.ta },

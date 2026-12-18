@@ -274,10 +274,10 @@ export function PayslipGeneration({ basePath }: { basePath: string }) {
     const isProratedByJoining = Boolean(breakdown && Number(breakdown.pre_joining_days || 0) > 0 && workingDaysCount < monthDaysCount)
     const monthlyBasicSalary = breakdown ? Number(breakdown.monthly_basic_salary ?? breakdown.basic_salary ?? 0) : 0
     const monthlyGrossSalary = breakdown ? Number(breakdown.monthly_gross_salary ?? breakdown.gross_salary ?? 0) : 0
-    const daysSuffix = isProratedByJoining ? ` (${workingDaysCount}/${monthDaysCount} Days)` : ''
+    const daysSuffix = isProratedByJoining ? ` (${workingDaysCount} Days)` : ''
 
     const earningsItems = breakdown ? [
-        { label: `Basic Salary${daysSuffix}`, amount: breakdown.basic_salary },
+        { label: isProratedByJoining ? `Salary (${workingDaysCount} Days)` : 'Basic Salary', amount: breakdown.basic_salary },
         { label: `HRA${daysSuffix}`, amount: breakdown.hra },
         { label: `DA${daysSuffix}`, amount: breakdown.da },
         { label: `TA${daysSuffix}`, amount: breakdown.ta },
@@ -960,9 +960,9 @@ export function PayslipGeneration({ basePath }: { basePath: string }) {
                                 </div>
 
                                 {/* Premium On-Screen Interactive A4-Proportioned View */}
-                                <div className="flex-1 overflow-y-auto p-5 space-y-3.5">
+                                <div className="flex-1 overflow-y-auto p-4 space-y-3">
                                     {/* Modern Header Card */}
-                                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-muted/30 border border-border/60 px-4 py-3 rounded-2xl">
+                                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 bg-muted/30 border border-border/60 px-4 py-2.5 rounded-2xl">
                                         <div className="flex items-center gap-3 min-w-0">
                                             <div className="h-11 w-11 rounded-xl bg-orange-500/10 flex items-center justify-center border border-orange-500/20 text-orange-600 font-bold text-base shrink-0">
                                                 {payslipDetail.profile?.full_name?.charAt(0) || 'E'}
@@ -983,30 +983,30 @@ export function PayslipGeneration({ basePath }: { basePath: string }) {
                                     </div>
 
                                     {/* Attendance Stats Strip */}
-                                    <div className="grid grid-cols-3 sm:grid-cols-6 gap-2.5">
-                                        <div className="bg-card border border-border/50 px-2.5 py-2.5 rounded-xl text-center flex flex-col justify-between">
+                                    <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
+                                        <div className="bg-card border border-border/50 px-2.5 py-2 rounded-xl text-center flex flex-col justify-between">
                                             <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider leading-tight">Working Days</span>
-                                            <span className="text-lg font-bold text-slate-800 dark:text-slate-200 mt-1 block tabular-nums">{workingDaysCount}</span>
+                                            <span className="text-base font-bold text-slate-800 dark:text-slate-200 mt-0.5 block tabular-nums">{workingDaysCount}</span>
                                         </div>
-                                        <div className="bg-card border border-border/50 px-2.5 py-2.5 rounded-xl text-center flex flex-col justify-between">
+                                        <div className="bg-card border border-border/50 px-2.5 py-2 rounded-xl text-center flex flex-col justify-between">
                                             <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider leading-tight">Present</span>
-                                            <span className="text-lg font-bold text-emerald-600 mt-1 block tabular-nums">{payslipDetail.total_present_days}</span>
+                                            <span className="text-base font-bold text-emerald-600 mt-0.5 block tabular-nums">{payslipDetail.total_present_days}</span>
                                         </div>
-                                        <div className="bg-card border border-border/50 px-2.5 py-2.5 rounded-xl text-center flex flex-col justify-between">
+                                        <div className="bg-card border border-border/50 px-2.5 py-2 rounded-xl text-center flex flex-col justify-between">
                                             <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider leading-tight">Half Days</span>
-                                            <span className="text-lg font-bold text-orange-600 mt-1 block tabular-nums">{breakdown.half_days || 0}</span>
+                                            <span className="text-base font-bold text-orange-600 mt-0.5 block tabular-nums">{breakdown.half_days || 0}</span>
                                         </div>
-                                        <div className="bg-card border border-border/50 px-2.5 py-2.5 rounded-xl text-center flex flex-col justify-between">
+                                        <div className="bg-card border border-border/50 px-2.5 py-2 rounded-xl text-center flex flex-col justify-between">
                                             <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider leading-tight">Leaves</span>
-                                            <span className="text-lg font-bold text-blue-600 mt-1 block tabular-nums">{payslipDetail.total_leaves}</span>
+                                            <span className="text-base font-bold text-blue-600 mt-0.5 block tabular-nums">{payslipDetail.total_leaves}</span>
                                         </div>
-                                        <div className="bg-card border border-border/50 px-2.5 py-2.5 rounded-xl text-center flex flex-col justify-between">
+                                        <div className="bg-card border border-border/50 px-2.5 py-2 rounded-xl text-center flex flex-col justify-between">
                                             <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider leading-tight">Absent</span>
-                                            <span className="text-lg font-bold text-rose-600 mt-1 block tabular-nums">{breakdown.absent_days}</span>
+                                            <span className="text-base font-bold text-rose-600 mt-0.5 block tabular-nums">{breakdown.absent_days}</span>
                                         </div>
-                                        <div className="bg-card border border-border/50 px-2.5 py-2.5 rounded-xl text-center flex flex-col justify-between">
+                                        <div className="bg-card border border-border/50 px-2.5 py-2 rounded-xl text-center flex flex-col justify-between">
                                             <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider leading-tight">Extra Days</span>
-                                            <span className="text-lg font-bold text-amber-600 mt-1 block tabular-nums">{breakdown.extra_days || 0}</span>
+                                            <span className="text-base font-bold text-amber-600 mt-0.5 block tabular-nums">{breakdown.extra_days || 0}</span>
                                         </div>
                                     </div>
 
@@ -1068,17 +1068,17 @@ export function PayslipGeneration({ basePath }: { basePath: string }) {
                                         </div>
                                     </div>
 
-                                    {/* Net Pay Gradient Hero Card */}
-                                    <div className="relative overflow-hidden bg-gradient-to-r from-orange-500 to-rose-600 px-5 py-3.5 rounded-2xl text-white shadow-lg shadow-orange-500/10 flex flex-col md:flex-row justify-between items-start md:items-center gap-2">
+                                    {/* Net Pay Card (Solid Theme Surface) */}
+                                    <div className="bg-emerald-600 dark:bg-emerald-700 border border-emerald-700/30 px-5 py-3.5 rounded-2xl text-white shadow-sm flex flex-col md:flex-row justify-between items-start md:items-center gap-2">
                                         <div>
-                                            <span className="text-[10px] font-black uppercase tracking-wider opacity-85 block mb-0.5">Net Take-Home Salary</span>
+                                            <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-100 block mb-0.5">Net Take-Home Salary</span>
                                             <div className="flex items-baseline gap-3 flex-wrap">
                                                 <h2 className="text-2xl font-black tracking-tight shrink-0">{formatCurrency(breakdown.take_home)}</h2>
-                                                <p className="text-xs opacity-85 font-medium italic text-left">({numberToWords(Number(breakdown.take_home || 0))})</p>
+                                                <p className="text-xs text-emerald-50/90 font-medium italic text-left">({numberToWords(Number(breakdown.take_home || 0))})</p>
                                             </div>
                                         </div>
                                         {Number(breakdown.carry_forward || 0) > 0 && (
-                                            <div className="bg-white/10 border border-white/20 px-3 py-2 rounded-xl max-w-xs text-xs backdrop-blur-sm self-stretch md:self-auto">
+                                            <div className="bg-emerald-800/40 border border-white/20 px-3 py-2 rounded-xl max-w-xs text-xs self-stretch md:self-auto">
                                                 <strong>Note:</strong> Deductions exceeded earnings by {formatCurrency(breakdown.carry_forward)}. This amount is carried forward as a deficit.
                                             </div>
                                         )}
