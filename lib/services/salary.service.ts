@@ -2458,6 +2458,7 @@ export class SalaryService {
         let periodTakeHome = 0
         let periodAdvances = 0
         let periodAdvanceRecovered = 0
+        let periodCarryForwardGenerated = 0
         let periodPaid = 0
 
         const entries: Array<RawEvent & { runningBalance: number }> = []
@@ -2486,6 +2487,7 @@ export class SalaryService {
                 periodTakeHome += ev.takeHome
                 periodAdvances += ev.advanceTaken
                 periodAdvanceRecovered += ev.advanceRecovered
+                periodCarryForwardGenerated += ev.carryForwardGenerated
                 periodPaid += ev.paidAmount
 
                 entries.push({
@@ -2515,6 +2517,7 @@ export class SalaryService {
                 totalTakeHome: Number(periodTakeHome.toFixed(2)),
                 totalAdvancesTaken: Number(periodAdvances.toFixed(2)),
                 totalAdvanceRecovered: Number(periodAdvanceRecovered.toFixed(2)),
+                totalCarryForwardGenerated: Number(periodCarryForwardGenerated.toFixed(2)),
                 totalPaid: Number(periodPaid.toFixed(2)),
                 closingBalance: Number(closingBalance.toFixed(2)),
                 pendingAdvanceBalance: Number(pendingAdvanceBalance.toFixed(2)),

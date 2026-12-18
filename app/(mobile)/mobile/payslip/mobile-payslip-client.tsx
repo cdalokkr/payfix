@@ -401,17 +401,18 @@ export function MobilePayslipClient({ profile }: { profile: any }) {
 
             for (const entry of filteredPassbookEntries) {
                 const drAmt = entry.type === "advance" ? entry.advanceTaken : entry.type === "payment" ? entry.paidAmount : 0
+                const totalDed = entry.deduction + entry.advanceRecovered
                 rows.push([
                     formatDateLabel(entry.date),
                     entry.type.toUpperCase(),
                     `${entry.title} — ${entry.particulars}`,
                     entry.grossEarning > 0 ? `Rs. ${entry.grossEarning.toFixed(2)}` : "—",
-                    entry.deduction > 0 ? `Rs. ${entry.deduction.toFixed(2)}` : "—",
-                    entry.advanceRecovered > 0
-                        ? `Rs. ${entry.advanceRecovered.toFixed(2)}${entry.carryForwardGenerated > 0 ? ` (CF: ${entry.carryForwardGenerated.toFixed(2)})` : ""}`
+                    entry.type === "salary" && totalDed > 0
+                        ? `Rs. ${totalDed.toFixed(2)}${entry.advanceRecovered > 0 ? ` (Adv: ${entry.advanceRecovered.toFixed(2)})` : ""}`
                         : "—",
-                    entry.type === "salary"
-                        ? `Rs. ${entry.takeHome.toFixed(2)}${entry.advanceRecovered > 0 ? ` (Cr: +${entry.netEarning.toFixed(2)})` : ""}`
+                    entry.type === "salary" ? `Rs. ${entry.takeHome.toFixed(2)}` : "—",
+                    entry.type === "salary" && entry.carryForwardGenerated > 0
+                        ? `Rs. ${entry.carryForwardGenerated.toFixed(2)}`
                         : "—",
                     drAmt > 0 ? `Rs. ${drAmt.toFixed(2)}` : "—",
                     `Rs. ${entry.runningBalance.toFixed(2)}`,
@@ -426,8 +427,8 @@ export function MobilePayslipClient({ profile }: { profile: any }) {
                     "Particulars",
                     "Gross Earning",
                     "Deduction",
-                    "Adv. Recovery / CF",
                     "Net Salary",
+                    "CF Value",
                     "Adv / Paid (-)",
                     "Balance",
                 ]],
@@ -1160,27 +1161,29 @@ export function MobilePayslipClient({ profile }: { profile: any }) {
                                                                 {entry.type === "salary" && (
                                                                     <div className="grid grid-cols-2 gap-1.5 pt-1 text-[9.5px] tabular-nums">
                                                                         <div className="bg-white dark:bg-slate-900 rounded px-1.5 py-1 border border-slate-100 dark:border-slate-800">
-                                                                            <span className="text-slate-400 block">Gross</span>
+                                                                            <span className="text-slate-400 block">Gross Earning</span>
                                                                             <strong className="text-slate-800 dark:text-white">{formatPassbookCurr(entry.grossEarning)}</strong>
                                                                         </div>
                                                                         <div className="bg-white dark:bg-slate-900 rounded px-1.5 py-1 border border-slate-100 dark:border-slate-800">
                                                                             <span className="text-slate-400 block">Deduction</span>
-                                                                            <strong className="text-rose-500">{formatPassbookCurr(entry.deduction)}</strong>
+                                                                            <strong className="text-rose-500">{formatPassbookCurr(entry.deduction + entry.advanceRecovered)}</strong>
+                                                                            {entry.advanceRecovered > 0 && (
+                                                                                <span className="text-[8.5px] text-slate-400 block">
+                                                                                    {entry.deduction > 0 ? `Ded ${formatPassbookCurr(entry.deduction)} + ` : ""}
+                                                                                    Adv {formatPassbookCurr(entry.advanceRecovered)}
+                                                                                </span>
+                                                                            )}
                                                                         </div>
                                                                         <div className="bg-white dark:bg-slate-900 rounded px-1.5 py-1 border border-slate-100 dark:border-slate-800">
-                                                                            <span className="text-slate-400 block">Adv. Recovery / CF</span>
-                                                                            <strong className="text-amber-600">{entry.advanceRecovered > 0 ? formatPassbookCurr(entry.advanceRecovered) : "—"}</strong>
-                                                                        </div>
-                                                                        <div className="bg-white dark:bg-slate-900 rounded px-1.5 py-1 border border-slate-100 dark:border-slate-800">
-                                                                            <span className="text-slate-400 block">Net Salary (Slip)</span>
+                                                                            <span className="text-slate-400 block">Net Salary</span>
                                                                             <strong className="text-emerald-600">{formatPassbookCurr(entry.takeHome)}</strong>
                                                                         </div>
-                                                                        {entry.carryForwardGenerated > 0 && (
-                                                                            <div className="col-span-2 flex justify-between bg-amber-50/60 dark:bg-amber-500/10 rounded px-2 py-1 text-amber-700 dark:text-amber-300">
-                                                                                <span>Ledger Cr: <strong>+{formatPassbookCurr(entry.netEarning)}</strong></span>
-                                                                                <span className="text-rose-500">Next CF: <strong>{formatPassbookCurr(entry.carryForwardGenerated)}</strong></span>
-                                                                            </div>
-                                                                        )}
+                                                                        <div className="bg-white dark:bg-slate-900 rounded px-1.5 py-1 border border-slate-100 dark:border-slate-800">
+                                                                            <span className="text-slate-400 block">CF Value</span>
+                                                                            <strong className={entry.carryForwardGenerated > 0 ? "text-rose-500" : "text-slate-400"}>
+                                                                                {entry.carryForwardGenerated > 0 ? formatPassbookCurr(entry.carryForwardGenerated) : "—"}
+                                                                            </strong>
+                                                                        </div>
                                                                     </div>
                                                                 )}
                                                             </div>

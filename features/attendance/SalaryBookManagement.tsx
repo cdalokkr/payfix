@@ -186,17 +186,18 @@ export function SalaryBookManagement() {
 
             for (const entry of filteredEntries) {
                 const drAmt = entry.type === "advance" ? entry.advanceTaken : entry.type === "payment" ? entry.paidAmount : 0
+                const totalDed = entry.deduction + entry.advanceRecovered
                 rows.push([
                     formatDateLabel(entry.date),
                     entry.type.toUpperCase(),
                     `${entry.title} — ${entry.particulars}`,
                     entry.grossEarning > 0 ? `Rs. ${entry.grossEarning.toFixed(2)}` : "—",
-                    entry.deduction > 0 ? `Rs. ${entry.deduction.toFixed(2)}` : "—",
-                    entry.advanceRecovered > 0
-                        ? `Rs. ${entry.advanceRecovered.toFixed(2)}${entry.carryForwardGenerated > 0 ? ` (CF: ${entry.carryForwardGenerated.toFixed(2)})` : ""}`
+                    entry.type === "salary" && totalDed > 0
+                        ? `Rs. ${totalDed.toFixed(2)}${entry.advanceRecovered > 0 ? ` (Adv: ${entry.advanceRecovered.toFixed(2)})` : ""}`
                         : "—",
-                    entry.type === "salary"
-                        ? `Rs. ${entry.takeHome.toFixed(2)}${entry.advanceRecovered > 0 ? ` (Cr: +${entry.netEarning.toFixed(2)})` : ""}`
+                    entry.type === "salary" ? `Rs. ${entry.takeHome.toFixed(2)}` : "—",
+                    entry.type === "salary" && entry.carryForwardGenerated > 0
+                        ? `Rs. ${entry.carryForwardGenerated.toFixed(2)}`
                         : "—",
                     drAmt > 0 ? `Rs. ${drAmt.toFixed(2)}` : "—",
                     `Rs. ${entry.runningBalance.toFixed(2)}`,
@@ -211,8 +212,8 @@ export function SalaryBookManagement() {
                     "Particulars",
                     "Gross Earning",
                     "Deduction",
-                    "Adv. Recovery / CF",
                     "Net Salary",
+                    "CF Value",
                     "Adv / Paid (-)",
                     "Balance",
                 ]],
@@ -538,8 +539,8 @@ export function SalaryBookManagement() {
                                     <th className="px-3 py-3">Type & Particulars</th>
                                     <th className="px-3 py-3 text-right whitespace-nowrap">Gross Earning</th>
                                     <th className="px-3 py-3 text-right whitespace-nowrap">Deduction</th>
-                                    <th className="px-3 py-3 text-right whitespace-nowrap">Adv. Recovery / CF</th>
                                     <th className="px-3 py-3 text-right whitespace-nowrap">Net Salary</th>
+                                    <th className="px-3 py-3 text-right whitespace-nowrap">CF Value</th>
                                     <th className="px-3 py-3 text-right whitespace-nowrap">Adv / Paid (Dr −)</th>
                                     <th className="px-3 py-3 text-right whitespace-nowrap">Balance</th>
                                 </tr>
@@ -627,26 +628,21 @@ export function SalaryBookManagement() {
                                                     {entry.grossEarning > 0 ? formatCurr(entry.grossEarning) : "—"}
                                                 </td>
 
-                                                {/* Deduction */}
-                                                <td className="px-3 py-3 text-right tabular-nums whitespace-nowrap align-top font-medium text-rose-600">
-                                                    {entry.deduction > 0 ? formatCurr(entry.deduction) : "—"}
-                                                </td>
-
-                                                {/* Adv. Recovery / Carry Forward */}
+                                                {/* Deduction (Absence/Other + Adv. Recovery) */}
                                                 <td className="px-3 py-3 text-right tabular-nums whitespace-nowrap align-top">
-                                                    {entry.type === "salary" && entry.advanceRecovered > 0 ? (
+                                                    {entry.type === "salary" && (entry.deduction + entry.advanceRecovered) > 0 ? (
                                                         <div>
-                                                            <div className="font-semibold text-amber-600">
-                                                                {formatCurr(entry.advanceRecovered)}
+                                                            <div className="font-medium text-rose-600">
+                                                                {formatCurr(entry.deduction + entry.advanceRecovered)}
                                                             </div>
-                                                            {entry.carryForwardRecovered > 0 && entry.regularAdvanceRecovered > 0 && (
+                                                            {entry.advanceRecovered > 0 && (
                                                                 <div className="text-[10px] text-muted-foreground">
-                                                                    CF: {formatCurr(entry.carryForwardRecovered)} + Adv: {formatCurr(entry.regularAdvanceRecovered)}
-                                                                </div>
-                                                            )}
-                                                            {entry.carryForwardGenerated > 0 && (
-                                                                <div className="text-[10px] font-semibold text-rose-600">
-                                                                    Next CF: {formatCurr(entry.carryForwardGenerated)}
+                                                                    {entry.deduction > 0 ? `Ded: ${formatCurr(entry.deduction)} + ` : ""}
+                                                                    {entry.carryForwardRecovered > 0 && entry.regularAdvanceRecovered > 0
+                                                                        ? `CF: ${formatCurr(entry.carryForwardRecovered)} + Adv: ${formatCurr(entry.regularAdvanceRecovered)}`
+                                                                        : entry.carryForwardRecovered > 0
+                                                                        ? `CF: ${formatCurr(entry.carryForwardRecovered)}`
+                                                                        : `Adv: ${formatCurr(entry.regularAdvanceRecovered)}`}
                                                                 </div>
                                                             )}
                                                         </div>
@@ -655,19 +651,23 @@ export function SalaryBookManagement() {
                                                     )}
                                                 </td>
 
-                                                {/* Net Salary (Matches Salary Slip Take-Home; Ledger Cr shown when advances adjusted) */}
+                                                {/* Net Salary (Matches Salary Slip Net Pay / Take-Home) */}
                                                 <td className="px-3 py-3 text-right tabular-nums whitespace-nowrap align-top">
                                                     {entry.type === "salary" ? (
-                                                        <div>
-                                                            <div className="font-bold text-emerald-600">
-                                                                {formatCurr(entry.takeHome)}
-                                                            </div>
-                                                            {entry.advanceRecovered > 0 && (
-                                                                <div className="text-[10px] font-medium text-emerald-700/80 dark:text-emerald-400/80">
-                                                                    Cr: +{formatCurr(entry.netEarning)}
-                                                                </div>
-                                                            )}
-                                                        </div>
+                                                        <span className="font-bold text-emerald-600">
+                                                            {formatCurr(entry.takeHome)}
+                                                        </span>
+                                                    ) : (
+                                                        <span className="text-muted-foreground">—</span>
+                                                    )}
+                                                </td>
+
+                                                {/* CF Value (Carry-Forward Deficit Generated) */}
+                                                <td className="px-3 py-3 text-right tabular-nums whitespace-nowrap align-top">
+                                                    {entry.type === "salary" && entry.carryForwardGenerated > 0 ? (
+                                                        <span className="font-semibold text-rose-600">
+                                                            {formatCurr(entry.carryForwardGenerated)}
+                                                        </span>
                                                     ) : (
                                                         <span className="text-muted-foreground">—</span>
                                                     )}
@@ -717,18 +717,20 @@ export function SalaryBookManagement() {
                                             {formatCurr(summary.totalGrossEarning)}
                                         </td>
                                         <td className="px-3 py-3.5 text-right tabular-nums whitespace-nowrap text-rose-600 align-top">
-                                            {formatCurr(summary.totalDeductions)}
-                                        </td>
-                                        <td className="px-3 py-3.5 text-right tabular-nums whitespace-nowrap text-amber-600 align-top">
-                                            {formatCurr(summary.totalAdvanceRecovered)}
-                                        </td>
-                                        <td className="px-3 py-3.5 text-right tabular-nums whitespace-nowrap text-emerald-600 align-top">
-                                            <div>{formatCurr(summary.totalTakeHome ?? 0)}</div>
+                                            <div>{formatCurr(summary.totalDeductions + summary.totalAdvanceRecovered)}</div>
                                             {summary.totalAdvanceRecovered > 0 && (
-                                                <div className="text-[10px] font-semibold text-emerald-700/80 dark:text-emerald-400/80">
-                                                    Cr: +{formatCurr(summary.totalNetEarning)}
+                                                <div className="text-[10px] font-normal text-muted-foreground">
+                                                    Ded: {formatCurr(summary.totalDeductions)} + Adv: {formatCurr(summary.totalAdvanceRecovered)}
                                                 </div>
                                             )}
+                                        </td>
+                                        <td className="px-3 py-3.5 text-right tabular-nums whitespace-nowrap text-emerald-600 align-top">
+                                            {formatCurr(summary.totalTakeHome ?? 0)}
+                                        </td>
+                                        <td className="px-3 py-3.5 text-right tabular-nums whitespace-nowrap text-rose-600 align-top">
+                                            {(summary.totalCarryForwardGenerated ?? 0) > 0
+                                                ? formatCurr(summary.totalCarryForwardGenerated)
+                                                : "—"}
                                         </td>
                                         <td className="px-3 py-3.5 text-right tabular-nums whitespace-nowrap text-rose-600 align-top">
                                             {summary.totalAdvancesTaken + summary.totalPaid > 0
