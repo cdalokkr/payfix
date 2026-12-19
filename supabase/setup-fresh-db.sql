@@ -63,6 +63,7 @@ CREATE TABLE IF NOT EXISTS public.profiles (
     last_name VARCHAR(255),
     mobile_no VARCHAR(20),
     date_of_birth DATE,
+    joining_date DATE,
     sex TEXT CHECK (sex IN ('male', 'female', 'other', 'prefer_not_to_say')),
     status TEXT DEFAULT 'active' CHECK (status IN ('active', 'deactive', 'deleted')),
     allowed_modules TEXT[],

@@ -14,17 +14,7 @@ import { TRPCError } from '@trpc/server'
 import { profiles, designations, activities, userStatusHistory, employeeSettings } from '@/lib/db/schema'
 import { createSupabaseAdminClient } from '@/lib/auth/supabase-admin'
 import { eq, or, ilike, and, ne, desc, count, sql, SQL, inArray } from 'drizzle-orm'
-
-function requireTenantId(ctx: { tenant?: { trusted?: boolean; tenantId?: string } | null }): string {
-  if (!ctx.tenant?.trusted || !ctx.tenant.tenantId) {
-    throw new TRPCError({
-      code: 'FORBIDDEN',
-      message: 'A valid workspace context is required.',
-    })
-  }
-
-  return ctx.tenant.tenantId
-}
+import { requireTenantId } from '@/lib/tenant/guards'
 
 export const adminUsersRouter = router({
   getUsers: adminProcedure
@@ -296,6 +286,14 @@ export const adminUsersRouter = router({
         departmentId: z.string().uuid().nullable().optional(),
         designationId: z.string().uuid().nullable().optional(),
         biometricDeviceId: z.string().optional().nullable().or(z.literal('')),
+        joiningDate: z
+          .string()
+          .refine((val) => !val || /^\d{4}-\d{2}-\d{2}$/.test(val), {
+            message: 'Joining date must be in YYYY-MM-DD format',
+          })
+          .optional()
+          .nullable()
+          .or(z.literal('')),
         sex: z.enum(['male', 'female']),
       })
     )
@@ -343,6 +341,7 @@ export const adminUsersRouter = router({
           last_name: true,
           mobile_no: true,
           date_of_birth: true,
+          joining_date: true,
           role: true,
           designation_id: true,
         }
@@ -384,6 +383,10 @@ export const adminUsersRouter = router({
         updated_at: new Date(),
       }
 
+      if (input.joiningDate !== undefined) {
+        updateData.joining_date = input.joiningDate && input.joiningDate.trim() ? input.joiningDate.trim() : null
+      }
+
       if (!currentProfile.avatar_url || isDefaultAvatar(currentProfile.avatar_url)) {
         updateData.avatar_url = getDefaultAvatarUrl(input.sex)
       }
@@ -399,6 +402,12 @@ export const adminUsersRouter = router({
       if (currentProfile.first_name !== input.firstName) changedFieldsFriendly.push({ name: 'First Name', value: input.firstName })
       if (currentProfile.email !== input.email) changedFieldsFriendly.push({ name: 'Email', value: input.email })
       if (currentProfile.role !== input.role) changedFieldsFriendly.push({ name: 'Role', value: input.role })
+      if (input.joiningDate !== undefined) {
+        const nextJoiningDate = input.joiningDate && input.joiningDate.trim() ? input.joiningDate.trim() : null
+        if ((currentProfile.joining_date ?? null) !== nextJoiningDate) {
+          changedFieldsFriendly.push({ name: 'Joining Date', value: nextJoiningDate || 'Cleared' })
+        }
+      }
 
       await ctx.db.insert(activities).values({
         user_id: ctx.profile.id,
@@ -429,6 +438,14 @@ export const adminUsersRouter = router({
         lastName: z.string().optional(),
         mobileNo: z.string().optional(),
         dateOfBirth: z.string().optional(),
+        joiningDate: z
+          .string()
+          .refine((val) => !val || /^\d{4}-\d{2}-\d{2}$/.test(val), {
+            message: 'Joining date must be in YYYY-MM-DD format',
+          })
+          .optional()
+          .nullable()
+          .or(z.literal('')),
         sex: z.enum(['male', 'female']).optional(),
         biometricDeviceId: z.string().optional().nullable().or(z.literal('')),
       })
@@ -443,6 +460,9 @@ export const adminUsersRouter = router({
       if (input.lastName !== undefined) updateData.last_name = input.lastName
       if (input.mobileNo !== undefined) updateData.mobile_no = input.mobileNo
       if (input.dateOfBirth !== undefined) updateData.date_of_birth = input.dateOfBirth
+      if (input.joiningDate !== undefined) {
+        updateData.joining_date = input.joiningDate && input.joiningDate.trim() ? input.joiningDate.trim() : null
+      }
       if (input.sex !== undefined) updateData.sex = input.sex
 
       const [data] = await ctx.db
@@ -719,6 +739,7 @@ export const adminUsersRouter = router({
           full_name: fullName,
           mobile_no: normalizedMobile,
           date_of_birth: input.dateOfBirth,
+          joining_date: input.joiningDate && input.joiningDate.trim() ? input.joiningDate.trim() : null,
           sex: input.sex,
           role: input.role,
           department_id: input.departmentId || null,
@@ -824,6 +845,14 @@ export const adminUsersRouter = router({
             name: z.string().min(1, 'Name is required'),
             mobileNo: z.string().min(10, 'Mobile must be at least 10 digits'),
             dateOfBirth: z.string().optional().nullable().or(z.literal('')),
+            joiningDate: z
+              .string()
+              .refine((val) => !val || /^\d{4}-\d{2}-\d{2}$/.test(val), {
+                message: 'Joining date must be in YYYY-MM-DD format',
+              })
+              .optional()
+              .nullable()
+              .or(z.literal('')),
             sex: z.enum(['male', 'female']),
             email: z.string().email('Invalid email').optional().nullable().or(z.literal('')),
             departmentId: z.string().uuid().optional().nullable(),
@@ -971,6 +1000,7 @@ export const adminUsersRouter = router({
               full_name: fullName,
               mobile_no: normalizedMobile,
               date_of_birth: u.dateOfBirth && u.dateOfBirth.trim() ? u.dateOfBirth.trim() : null,
+              joining_date: u.joiningDate && u.joiningDate.trim() ? u.joiningDate.trim() : null,
               sex: u.sex,
               role: u.role,
               department_id: u.departmentId || null,

@@ -105,6 +105,7 @@ export const profiles = pgTable('profiles', {
     last_name: varchar('last_name', { length: 255 }),
     mobile_no: varchar('mobile_no', { length: 20 }),
     date_of_birth: date('date_of_birth'),
+    joining_date: date('joining_date'),
     sex: text('sex'),
     status: text('status').default('active'),
     avatar_status: text('avatar_status').default('default'), // 'default' or 'custom'

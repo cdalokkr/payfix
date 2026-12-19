@@ -193,6 +193,7 @@ export function ModernAddUserForm({
     confirmPassword: "",
     mobileNo: editingUser?.mobile_no || "",
     dateOfBirth: editingUser?.date_of_birth || "",
+    joiningDate: editingUser?.joining_date || "",
     sex: getValidSex(editingUser?.sex),
     role: (editingUser?.role as "admin" | "moderator" | "employee") || "employee",
     departmentId: editingUser?.department_id || "",
@@ -208,6 +209,7 @@ export function ModernAddUserForm({
     confirmPassword: "",
     mobileNo: "",
     dateOfBirth: "",
+    joiningDate: "",
     sex: "" as const,
     role: "employee",
     departmentId: "",
@@ -244,6 +246,7 @@ export function ModernAddUserForm({
         email: editingUser?.email || "",
         mobileNo: editingUser?.mobile_no || "",
         dateOfBirth: editingUser?.date_of_birth || "",
+        joiningDate: editingUser?.joining_date || "",
         sex: getValidSex(editingUser?.sex),
         role: (editingUser?.role as "admin" | "moderator" | "employee") || "employee",
         departmentId: editingUser?.department_id || "",
@@ -617,6 +620,7 @@ export function ModernAddUserForm({
             departmentId: (data.departmentId as string) || null,
             designationId: (data.designationId as string) || null,
             biometricDeviceId: (data.biometricDeviceId as string) || null,
+            joiningDate: data.joiningDate?.trim() || null,
             allowedModules: data.role === 'employee' ? data.allowedModules : [],
           })
         }
@@ -637,6 +641,7 @@ export function ModernAddUserForm({
           departmentId: (data.departmentId as string) || undefined,
           designationId: (data.designationId as string) || undefined,
           biometricDeviceId: (data.biometricDeviceId as string) || undefined,
+          joiningDate: data.joiningDate?.trim() || null,
           allowedModules: data.role === 'employee' ? (data.allowedModules as any) : [],
         }
         await createUserMutation.mutateAsync(createData)

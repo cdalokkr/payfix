@@ -130,6 +130,15 @@ export const passwordValidation = z.string()
     message: 'Password must be at least 8 characters and meet at least 3 of the following criteria: uppercase letter, lowercase letter, number, special character',
   })
 
+const optionalJoiningDateSchema = z
+  .string()
+  .refine((val) => !val || /^\d{4}-\d{2}-\d{2}$/.test(val), {
+    message: 'Joining date must be in YYYY-MM-DD format',
+  })
+  .optional()
+  .nullable()
+  .or(z.literal(''))
+
 export const createUserSchema = z.object({
   email: z.string().email('Invalid email address').optional().or(z.literal('')),
   password: passwordValidation,
@@ -158,6 +167,7 @@ export const createUserSchema = z.object({
   sex: z.enum(['male', 'female']).or(z.literal('')).refine((val) => val !== '', {
     message: 'Sex is required'
   }),
+  joiningDate: optionalJoiningDateSchema,
   confirmPassword: z.string().min(1, 'Please confirm your password'),
 }).refine((data) => data.password === data.confirmPassword, {
   message: "Passwords don't match",
@@ -194,6 +204,7 @@ export const editUserSchema = z.object({
   sex: z.enum(['male', 'female']).or(z.literal('')).refine((val) => val !== '', {
     message: 'Sex is required'
   }),
+  joiningDate: optionalJoiningDateSchema,
 })
 
 export type EditUserInput = z.infer<typeof editUserSchema>

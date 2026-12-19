@@ -10,6 +10,7 @@ import { profiles } from '@/lib/db/schema'
 import { eq, and, or, inArray } from 'drizzle-orm'
 import { invalidateDashboardCache } from './admin-dashboard-optimized'
 import { broadcastServerEvent } from '@/lib/events/server-broadcaster'
+import { requireTenantId } from '@/lib/tenant/guards'
 
 export const salaryRouter = router({
 
@@ -21,13 +22,15 @@ export const salaryRouter = router({
         .input(z.object({
             roleGroup: z.enum(['staff', 'employee']),
         }))
-        .query(async ({ input }) => {
+        .query(async ({ ctx, input }) => {
+            const tenantId = requireTenantId(ctx)
             const roleFilter = input.roleGroup === 'staff'
                 ? or(eq(profiles.role, 'admin'), eq(profiles.role, 'moderator'))
                 : eq(profiles.role, 'employee')
 
             const employees = await db.query.profiles.findMany({
                 where: and(
+                    eq(profiles.tenant_id, tenantId),
                     eq(profiles.status, 'active'),
                     roleFilter
                 ),
@@ -89,18 +92,29 @@ export const salaryRouter = router({
             esiFixedAmount: z.union([z.string(), z.number()]).optional(),
             effectiveFromMonth: z.number().min(1).max(12),
             effectiveFromYear: z.number().min(2020).max(2100),
+            joiningDate: z
+                .string()
+                .refine((val) => !val || /^\d{4}-\d{2}-\d{2}$/.test(val), {
+                    message: 'Joining date must be in YYYY-MM-DD format',
+                })
+                .optional()
+                .nullable()
+                .or(z.literal('')),
             changeReason: z.string().optional(),
         }))
         .mutation(async ({ ctx, input }) => {
+            const tenantId = requireTenantId(ctx)
             return await SalaryService.upsertSalarySetup({
                 ...input,
+                tenantId,
                 createdBy: ctx.profile.id,
             })
         }),
 
     getSalarySetups: moderatorProcedure
-        .query(async () => {
-            return await SalaryService.getSalarySetups()
+        .query(async ({ ctx }) => {
+            const tenantId = requireTenantId(ctx)
+            return await SalaryService.getSalarySetups(tenantId)
         }),
 
     getSalaryHistory: moderatorProcedure
@@ -189,7 +203,8 @@ export const salaryRouter = router({
             profileId: z.string().uuid().optional(),
             force: z.boolean().optional().default(false),
         }))
-        .mutation(async ({ input }) => {
+        .mutation(async ({ ctx, input }) => {
+            const tenantId = requireTenantId(ctx)
             if (input.force && !input.profileId) {
                 throw new TRPCError({
                     code: 'BAD_REQUEST',
@@ -200,7 +215,8 @@ export const salaryRouter = router({
                 input.month,
                 input.year,
                 input.profileId,
-                input.force
+                input.force,
+                tenantId
             )
             try {
                 invalidateDashboardCache()
@@ -223,10 +239,14 @@ export const salaryRouter = router({
         }),
 
     getActiveEmployeesForCompilation: moderatorProcedure
-        .query(async () => {
+        .query(async ({ ctx }) => {
+            const tenantId = requireTenantId(ctx)
             return await db.query.profiles.findMany({
-                where: eq(profiles.status, 'active'),
-                columns: { id: true, full_name: true, email: true },
+                where: and(
+                    eq(profiles.tenant_id, tenantId),
+                    eq(profiles.status, 'active')
+                ),
+                columns: { id: true, full_name: true, email: true, joining_date: true },
                 orderBy: [profiles.full_name]
             })
         }),
@@ -236,8 +256,29 @@ export const salaryRouter = router({
             month: z.number().min(1).max(12),
             year: z.number().min(2020).max(2100),
         }))
-        .query(async ({ input }) => {
-            return await SalaryService.getMonthlySummaries(input.month, input.year)
+        .query(async ({ ctx, input }) => {
+            const tenantId = requireTenantId(ctx)
+            return await SalaryService.getMonthlySummaries(input.month, input.year, tenantId)
+        }),
+
+    getEmployeePassbookLedger: moderatorProcedure
+        .input(z.object({
+            profileId: z.string().uuid(),
+            fromMonth: z.number().min(1).max(12).optional(),
+            fromYear: z.number().min(2020).max(2100).optional(),
+            toMonth: z.number().min(1).max(12).optional(),
+            toYear: z.number().min(2020).max(2100).optional(),
+        }))
+        .query(async ({ ctx, input }) => {
+            const tenantId = requireTenantId(ctx)
+            return await SalaryService.getEmployeePassbookLedger({
+                tenantId,
+                profileId: input.profileId,
+                fromMonth: input.fromMonth,
+                fromYear: input.fromYear,
+                toMonth: input.toMonth,
+                toYear: input.toYear,
+            })
         }),
 
     getSalaryBook: moderatorProcedure
@@ -386,8 +427,21 @@ export const salaryRouter = router({
         }),
 
     getMyPaybook: protectedProcedure
-        .query(async ({ ctx }) => {
-            return await SalaryService.getMyPaybook(ctx.profile.id)
+        .input(z.object({
+            fromMonth: z.number().min(1).max(12).optional(),
+            fromYear: z.number().min(2020).max(2100).optional(),
+            toMonth: z.number().min(1).max(12).optional(),
+            toYear: z.number().min(2020).max(2100).optional(),
+        }).optional())
+        .query(async ({ ctx, input }) => {
+            const tenantId = requireTenantId(ctx)
+            return await SalaryService.getMyPaybook(ctx.profile.id, {
+                tenantId,
+                fromMonth: input?.fromMonth,
+                fromYear: input?.fromYear,
+                toMonth: input?.toMonth,
+                toYear: input?.toYear,
+            })
         }),
 
     markSalaryPaid: moderatorProcedure

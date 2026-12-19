@@ -657,6 +657,14 @@ export function MonthlyAttendanceCompilation({
                                              <p className="text-[9px] text-muted-foreground mt-0.5">Extra</p>
                                          </div>
                                      </div>
+                                     {(s.salary_breakdown as any)?.pre_joining_days > 0 && (
+                                         <div className="flex items-center justify-between text-xs bg-blue-500/5 px-2.5 py-1.5 rounded-lg border border-blue-500/20">
+                                             <span className="text-blue-700 dark:text-blue-300 text-[11px] font-medium">Pre-Join Excluded</span>
+                                             <span className="font-bold text-blue-700 dark:text-blue-300 text-xs">
+                                                 {(s.salary_breakdown as any).pre_joining_days}d
+                                             </span>
+                                         </div>
+                                     )}
                                      {(s.salary_breakdown as any)?.monthly_bonus > 0 && (
                                          <div className="flex items-center justify-between text-xs bg-emerald-500/5 px-2.5 py-1.5 rounded-lg border border-emerald-500/20">
                                              <span className="text-muted-foreground text-[11px] font-medium">Incentive</span>
@@ -711,9 +719,14 @@ export function MonthlyAttendanceCompilation({
                                                 </td>
                                                 <td className="p-3 text-center text-muted-foreground text-xs">{index + 1}</td>
                                                 <td className="p-3">
-                                                    <div className="flex items-center gap-2">
+                                                    <div className="flex items-center gap-2 flex-wrap">
                                                         <span className="font-medium">{s.profile?.full_name || s.profile?.email}</span>
                                                         {roleBadge(s.profile?.role || 'employee')}
+                                                        {(s.salary_breakdown as any)?.pre_joining_days > 0 && (
+                                                            <Badge variant="outline" className="text-[10px] px-1.5 py-0 bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/40 dark:text-blue-300 dark:border-blue-800/60">
+                                                                Pre-Join Excluded: {(s.salary_breakdown as any).pre_joining_days}d
+                                                            </Badge>
+                                                        )}
                                                     </div>
                                                 </td>
                                                 <td className="p-3 text-muted-foreground text-xs">

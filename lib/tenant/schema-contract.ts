@@ -61,7 +61,7 @@ export const CANONICAL_TENANT_COLUMNS: Record<CanonicalTenantTable, readonly str
     profiles: [
         'id', 'tenant_id', 'email', 'full_name', 'avatar_url', 'role',
         'designation_id', 'first_name', 'middle_name', 'last_name', 'mobile_no',
-        'date_of_birth', 'sex', 'status', 'avatar_status', 'allowed_modules',
+        'date_of_birth', 'joining_date', 'sex', 'status', 'avatar_status', 'allowed_modules',
         'face_embedding', 'face_embedding_512', 'face_embedding_pipeline_version',
         'face_quality_score', 'face_enrolled_at', 'face_photo_url',
         'created_at', 'updated_at', 'department_id', 'payslip_enabled', 'must_change_password',
