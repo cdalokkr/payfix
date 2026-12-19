@@ -9,11 +9,21 @@ import { toast } from "sonner"
 import { UserRole, Profile } from "@/types"
 import { FormContent, UserFormValues } from "./modern-add-user-form-content"
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet"
-import { Edit, UserPlus, Trash2, Key } from "lucide-react"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
+import { Button } from "@/components/ui/button"
+import { Edit, UserPlus, Trash2, Key, CheckCircle2, Copy, Check, Lock } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { useDashboardPrefetch } from "@/hooks/use-dashboard-prefetch"
 import { broadcastCacheInvalidation } from "@/lib/prefetch-status"
 import { getEventBroadcaster } from "@/lib/events/event-broadcaster"
+import { DEFAULT_USER_PASSWORD } from "@/lib/auth/constants"
 import { DEFAULT_EMPLOYEE_MODULES, normalizeAllowedModules } from "@/lib/auth/modules"
 
 // Helper to validate sex field
@@ -66,6 +76,13 @@ export function ModernAddUserForm({
   // const [isPending, startTransition] = useTransition()
   const [submitError, setSubmitError] = useState<string | null>(null)
   const [isSuccess, setIsSuccess] = useState(false)
+  const [createdCredentials, setCreatedCredentials] = useState<{
+    fullName: string
+    mobileNo: string
+    email?: string
+    password: string
+  } | null>(null)
+  const [copiedPassword, setCopiedPassword] = useState(false)
 
   // Store dirty fields to pass to onSuccess
   const dirtyFieldsRef = useRef<string[]>([])
@@ -371,29 +388,28 @@ export function ModernAddUserForm({
         console.error("Error during success background tasks:", error)
       }
 
-      // Clear any existing success timeout and set a new one
+      // Capture created user details before resetting the form so we can show
+      // the confirmation dialog with the default temporary password.
+      const submittedValues = form.getValues()
+      const createdFullName = [submittedValues.firstName, submittedValues.middleName, submittedValues.lastName]
+        .filter((part) => part && part.trim())
+        .join(' ')
+      setCreatedCredentials({
+        fullName: createdFullName || result?.full_name || 'New User',
+        mobileNo: submittedValues.mobileNo || result?.mobile_no || '',
+        email: submittedValues.email?.trim() || undefined,
+        password: DEFAULT_USER_PASSWORD,
+      })
+      setCopiedPassword(false)
+
+      // Clear any existing success timeout
       if (successTimeout) {
         clearTimeout(successTimeout)
+        setSuccessTimeout(null)
       }
 
-      // Reduced timeout to 2s for snappier experience
-      const timeout = setTimeout(() => {
-        setIsSuccess(false)
-        form.reset()
-
-        // Auto-close sheet after showing success state, then call onSuccess
-        if (useSheet) {
-          handleOpenChange(false)
-        }
-
-        // Small delay to ensure sheet closes before calling onSuccess (which might trigger refresh)
-        setTimeout(() => {
-          onSuccess?.()
-        }, 150)
-
-      }, 2000)
-
-      setSuccessTimeout(timeout)
+      form.reset()
+      setIsSuccess(false)
     },
     onError: (error) => {
       setIsSuccess(false)
@@ -702,75 +718,192 @@ export function ModernAddUserForm({
   const FormIcon = isDeleteMode ? Trash2 : isPasswordResetMode ? Key : isEditMode ? Edit : UserPlus
   const buttonText = isDeleteMode ? "Delete User" : isPasswordResetMode ? "Reset Password" : isEditMode ? "Update User" : "Create User"
 
+  const handleCloseCreatedDialog = () => {
+    setCreatedCredentials(null)
+    setCopiedPassword(false)
+    if (useSheet) {
+      handleOpenChange(false)
+    }
+    onSuccess?.()
+  }
+
+  const handleCopyDefaultPassword = async () => {
+    if (!createdCredentials) return
+    try {
+      await navigator.clipboard.writeText(createdCredentials.password)
+      setCopiedPassword(true)
+      toast.success('Temporary password copied')
+      setTimeout(() => setCopiedPassword(false), 2000)
+    } catch {
+      toast.error('Unable to copy password. Please copy it manually.')
+    }
+  }
+
+  const createdUserDialog = (
+    <Dialog
+      open={!!createdCredentials}
+      onOpenChange={(dialogOpen) => {
+        if (!dialogOpen) {
+          handleCloseCreatedDialog()
+        }
+      }}
+    >
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <div className="flex items-center gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-emerald-100 dark:bg-emerald-950/40">
+              <CheckCircle2 className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />
+            </div>
+            <div>
+              <DialogTitle>User Created Successfully</DialogTitle>
+              <DialogDescription>
+                Share these login credentials with the new user.
+              </DialogDescription>
+            </div>
+          </div>
+        </DialogHeader>
+
+        {createdCredentials && (
+          <div className="space-y-3 py-1">
+            <div className="rounded-lg border border-border/70 bg-muted/40 p-3 space-y-1.5 text-sm">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-muted-foreground">Name</span>
+                <span className="font-medium text-right">{createdCredentials.fullName}</span>
+              </div>
+              {createdCredentials.mobileNo && (
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-muted-foreground">Mobile Number</span>
+                  <span className="font-mono font-medium">{createdCredentials.mobileNo}</span>
+                </div>
+              )}
+              {createdCredentials.email && (
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-muted-foreground">Email</span>
+                  <span className="font-medium truncate">{createdCredentials.email}</span>
+                </div>
+              )}
+            </div>
+
+            <div className="rounded-lg border border-blue-200 dark:border-blue-900/50 bg-blue-50/70 dark:bg-blue-950/20 p-3.5 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="flex items-center gap-1.5 text-xs font-semibold text-blue-900 dark:text-blue-200">
+                  <Lock className="h-3.5 w-3.5" />
+                  Default Temporary Password
+                </span>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={handleCopyDefaultPassword}
+                  className="h-7 px-2 text-xs text-blue-700 hover:text-blue-900 dark:text-blue-300"
+                >
+                  {copiedPassword ? (
+                    <>
+                      <Check className="h-3.5 w-3.5 mr-1" />
+                      Copied
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-3.5 w-3.5 mr-1" />
+                      Copy
+                    </>
+                  )}
+                </Button>
+              </div>
+              <div className="rounded-md bg-white dark:bg-zinc-900 border border-blue-200/80 dark:border-blue-900/50 px-3 py-2 font-mono text-sm font-bold tracking-wide text-center text-foreground select-all">
+                {createdCredentials.password}
+              </div>
+              <p className="text-[11px] text-blue-800/90 dark:text-blue-200/80 leading-relaxed">
+                The user must set a new personal password on first login before accessing their dashboard.
+              </p>
+            </div>
+          </div>
+        )}
+
+        <DialogFooter>
+          <Button type="button" onClick={handleCloseCreatedDialog} className="w-full sm:w-auto">
+            Done
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+
   // If using sheet, wrap in Sheet component
   if (useSheet) {
     return (
-      <Sheet open={isOpen} onOpenChange={handleOpenChange}>
-        <SheetContent className="w-full sm:max-w-2xl flex flex-col">
-          {showDefaultHeader && (
-            <div className="flex-shrink-0 px-4 sm:px-6 border-b border-border/80 pb-3">
-              <SheetHeader className="text-left pb-0">
-                <SheetTitle className="flex items-center gap-3 text-xl font-bold py-1">
-                  <div className={cn(
-                    "p-2 rounded-lg",
-                    isDeleteMode ? "bg-destructive/10" : isPasswordResetMode ? "bg-amber-100" : isEditMode ? "bg-purple-100" : "bg-blue-100"
-                  )}>
-                    <FormIcon className={cn(
-                      "h-6 w-6",
-                      isDeleteMode ? "text-destructive" : isPasswordResetMode ? "text-amber-600" : isEditMode ? "text-purple-600" : "text-blue-600"
-                    )} />
-                  </div>
-                  <div className="flex flex-col">
-                    <span className={cn(
-                      "leading-tight",
-                      isDeleteMode ? "text-destructive" : isPasswordResetMode ? "text-amber-700" : isEditMode ? "text-purple-700" : "text-blue-700"
-                    )}>{dynamicTitle}</span>
-                    <span className="text-xs font-medium text-muted-foreground mt-0 leading-tight">
-                      {dynamicDescription}
-                    </span>
-                  </div>
-                </SheetTitle>
-              </SheetHeader>
-            </div>
-          )}
+      <>
+        <Sheet open={isOpen && !createdCredentials} onOpenChange={handleOpenChange}>
+          <SheetContent className="w-full sm:max-w-2xl flex flex-col">
+            {showDefaultHeader && (
+              <div className="flex-shrink-0 px-4 sm:px-6 border-b border-border/80 pb-3">
+                <SheetHeader className="text-left pb-0">
+                  <SheetTitle className="flex items-center gap-3 text-xl font-bold py-1">
+                    <div className={cn(
+                      "p-2 rounded-lg",
+                      isDeleteMode ? "bg-destructive/10" : isPasswordResetMode ? "bg-amber-100" : isEditMode ? "bg-purple-100" : "bg-blue-100"
+                    )}>
+                      <FormIcon className={cn(
+                        "h-6 w-6",
+                        isDeleteMode ? "text-destructive" : isPasswordResetMode ? "text-amber-600" : isEditMode ? "text-purple-600" : "text-blue-600"
+                      )} />
+                    </div>
+                    <div className="flex flex-col">
+                      <span className={cn(
+                        "leading-tight",
+                        isDeleteMode ? "text-destructive" : isPasswordResetMode ? "text-amber-700" : isEditMode ? "text-purple-700" : "text-blue-700"
+                      )}>{dynamicTitle}</span>
+                      <span className="text-xs font-medium text-muted-foreground mt-0 leading-tight">
+                        {dynamicDescription}
+                      </span>
+                    </div>
+                  </SheetTitle>
+                </SheetHeader>
+              </div>
+            )}
 
-          <div className="flex-1 overflow-y-auto mt-0">
-            <FormContent
-              form={form}
-              isEditMode={isEditMode}
-              isSubmitting={isPending}
-              isSuccess={isSuccess}
-              submitError={submitError}
-              onCancel={handleCancel}
-              onSubmit={handleFormSubmit}
-              buttonText={buttonText}
-              useSheet={useSheet}
-              isDeleteMode={isDeleteMode}
-              isProfileMode={isProfileMode}
-              isPasswordResetMode={isPasswordResetMode}
-            />
-          </div>
-        </SheetContent>
-      </Sheet>
+            <div className="flex-1 overflow-y-auto mt-0">
+              <FormContent
+                form={form}
+                isEditMode={isEditMode}
+                isSubmitting={isPending}
+                isSuccess={isSuccess}
+                submitError={submitError}
+                onCancel={handleCancel}
+                onSubmit={handleFormSubmit}
+                buttonText={buttonText}
+                useSheet={useSheet}
+                isDeleteMode={isDeleteMode}
+                isProfileMode={isProfileMode}
+                isPasswordResetMode={isPasswordResetMode}
+              />
+            </div>
+          </SheetContent>
+        </Sheet>
+        {createdUserDialog}
+      </>
     )
   }
 
   // Regular form content (without sheet)
   return (
-    <FormContent
-      form={form}
-      isEditMode={isEditMode}
-      isSubmitting={isPending}
-      isSuccess={isSuccess}
-      submitError={submitError}
-      onCancel={handleCancel}
-      onSubmit={handleFormSubmit}
-      buttonText={buttonText}
-      className={className}
-      useSheet={useSheet}
-      isDeleteMode={isDeleteMode}
-      isProfileMode={isProfileMode}
-      isPasswordResetMode={isPasswordResetMode}
-    />
+    <>
+      <FormContent
+        form={form}
+        isEditMode={isEditMode}
+        isSubmitting={isPending}
+        isSuccess={isSuccess}
+        submitError={submitError}
+        onCancel={handleCancel}
+        onSubmit={handleFormSubmit}
+        buttonText={buttonText}
+        className={className}
+        useSheet={useSheet}
+        isDeleteMode={isDeleteMode}
+        isProfileMode={isProfileMode}
+        isPasswordResetMode={isPasswordResetMode}
+      />
+      {createdUserDialog}
+    </>
   )
 }

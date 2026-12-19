@@ -33,7 +33,6 @@ import { cn } from "@/lib/utils"
 import { motion, AnimatePresence } from "framer-motion"
 import { trpc } from "@/lib/trpc/client"
 
-import { DEFAULT_USER_PASSWORD } from "@/lib/auth/constants"
 import { EMPLOYEE_MODULES, DEFAULT_EMPLOYEE_MODULES } from "@/lib/auth/modules"
 
 export type UserFormValues = {
@@ -672,13 +671,13 @@ export const FormContent = memo(function FormContent({
                                         </div>
                                     </AccordionTrigger>
                                     <AccordionContent className="px-4 pb-4 pt-4 space-y-4">
-                                        {/* Email Address and Joining Date in same row */}
-                                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 lg:gap-6">
+                                        {/* Email Address (spans 2 cols to match First+Middle / Mobile+Sex) and Joining Date (matches Date of Birth) */}
+                                        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 lg:gap-6">
                                             <Controller
                                                 name="email"
                                                 control={control}
                                                 render={({ field, fieldState }) => (
-                                                    <Field data-invalid={fieldState.invalid}>
+                                                    <Field data-invalid={fieldState.invalid} className="md:col-span-2">
                                                         <FieldLabel htmlFor="email">Email Address (Optional)</FieldLabel>
                                                         <div className="relative">
                                                             <Mail className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground h-4 w-4" />
@@ -737,9 +736,6 @@ export const FormContent = memo(function FormContent({
                                                                     endMonth={currentDate ? new Date(currentDate.getFullYear() + 1, 11) : undefined}
                                                                 />
                                                             </div>
-                                                            <p className="text-[11px] text-muted-foreground mt-1">
-                                                                Pre-joining days (incl. holidays &amp; offs) are excluded from salary.
-                                                            </p>
                                                             {fieldState.invalid && fieldState.error && (
                                                                 <FieldError errors={[fieldState.error]} className="mt-1" />
                                                             )}
@@ -747,13 +743,6 @@ export const FormContent = memo(function FormContent({
                                                     )
                                                 }}
                                             />
-                                        </div>
-
-                                        <div className="rounded-lg border border-blue-200/70 dark:border-blue-900/40 bg-blue-50/70 dark:bg-blue-950/20 px-3.5 py-2.5 flex items-start gap-2.5">
-                                            <Lock className="h-4 w-4 text-blue-600 dark:text-blue-400 mt-0.5 shrink-0" />
-                                            <p className="text-xs text-blue-900 dark:text-blue-200 leading-relaxed">
-                                                Default temporary password <span className="font-mono font-semibold">{DEFAULT_USER_PASSWORD}</span> will be assigned. The user must set a new personal password on first login before accessing their dashboard.
-                                            </p>
                                         </div>
                                     </AccordionContent>
                                 </AccordionItem>
@@ -782,12 +771,12 @@ export const FormContent = memo(function FormContent({
                                         </div>
                                     </AccordionTrigger>
                                     <AccordionContent className="px-4 pb-4 pt-4 space-y-4">
-                                        <div className={cn("grid grid-cols-1 gap-4 lg:gap-6", !isProfileMode && "md:grid-cols-2")}>
+                                        <div className={cn("grid grid-cols-1 gap-4 lg:gap-6", !isProfileMode && "md:grid-cols-3")}>
                                             <Controller
                                                 name="email"
                                                 control={control}
                                                 render={({ field, fieldState }) => (
-                                                    <Field data-invalid={fieldState.invalid}>
+                                                    <Field data-invalid={fieldState.invalid} className={!isProfileMode ? "md:col-span-2" : undefined}>
                                                         <FieldLabel htmlFor="email">Email Address (Optional)</FieldLabel>
                                                         <div className="relative">
                                                             <Mail className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground h-4 w-4" />
@@ -847,9 +836,6 @@ export const FormContent = memo(function FormContent({
                                                                         endMonth={currentDate ? new Date(currentDate.getFullYear() + 1, 11) : undefined}
                                                                     />
                                                                 </div>
-                                                                <p className="text-[11px] text-muted-foreground mt-1">
-                                                                    Pre-joining days (incl. holidays &amp; offs) are excluded from salary.
-                                                                </p>
                                                                 {fieldState.invalid && fieldState.error && (
                                                                     <FieldError errors={[fieldState.error]} className="mt-1" />
                                                                 )}
@@ -1017,9 +1003,6 @@ export const FormContent = memo(function FormContent({
                                                             placeholder="e.g. 1, 2, 80"
                                                             className={`font-mono text-xs ${fieldState.invalid ? "border-destructive" : ""}`}
                                                         />
-                                                        <p className="text-[11px] text-muted-foreground mt-1">
-                                                            Auto-syncs hardware attendance. Numeric ID configured on the physical biometric machine.
-                                                        </p>
                                                         {fieldState.invalid && fieldState.error && (
                                                             <FieldError errors={[fieldState.error]} className="mt-1" />
                                                         )}

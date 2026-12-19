@@ -116,28 +116,32 @@ describe('Create User schema & proxy cache', () => {
 })
 
 describe('ModernAddUserForm (Create Mode UI)', () => {
-  test('renders temp password notice without password inputs, updated labels, row groupings, and default allowed modules', () => {
+  test('renders aligned email/joining row, no inline temp password banner or removed remarks, and default allowed modules', () => {
     const { container } = render(<ModernAddUserForm useSheet={false} />)
 
-    // 1. Password and Confirm Password removed; temp password notice displayed
+    // 1. Password and Confirm Password removed; default temp password banner NOT shown inside form
     expect(container.querySelector('#password')).not.toBeInTheDocument()
     expect(container.querySelector('#confirmPassword')).not.toBeInTheDocument()
-    expect(screen.getByText(DEFAULT_USER_PASSWORD)).toBeInTheDocument()
+    expect(screen.queryByText(DEFAULT_USER_PASSWORD)).not.toBeInTheDocument()
 
     // 2. Mobile label simplified to "Mobile Number *"
     expect(screen.getByText('Mobile Number *')).toBeInTheDocument()
     expect(screen.queryByText(/Required for Login/i)).not.toBeInTheDocument()
 
-    // 3. Joining Date shares row with Email Address and uses Calendar28 (type=button picker trigger)
+    // 3. Email Address spans 2 columns (to align with Sex) and Joining Date aligns with Date of Birth in a 3-col grid
     const emailInput = container.querySelector('#email')
     const joiningInput = container.querySelector('#joiningDate')
     const joiningPickerBtn = container.querySelector('#joiningDate-picker')
     expect(emailInput).toBeInTheDocument()
     expect(joiningInput).toBeInTheDocument()
     expect(joiningPickerBtn).toHaveAttribute('type', 'button')
-    expect(emailInput?.closest('.grid')).toBe(joiningInput?.closest('.grid'))
+    const credentialsGrid = emailInput?.closest('.grid')
+    expect(credentialsGrid).toBe(joiningInput?.closest('.grid'))
+    expect(credentialsGrid?.className).toContain('md:grid-cols-3')
+    expect(emailInput?.closest('[data-slot="field"]')?.className).toContain('md:col-span-2')
+    expect(screen.queryByText(/Pre-joining days/i)).not.toBeInTheDocument()
 
-    // 4. Department + Designation share Row 1; User Role + Biometric Machine ID share Row 2
+    // 4. Department + Designation share Row 1; User Role + Biometric Machine ID share Row 2; helper text removed
     const deptLabel = screen.getByText('Department')
     const desigLabel = screen.getByText('Designation')
     const roleLabel = screen.getByText('User Role *')
@@ -145,6 +149,7 @@ describe('ModernAddUserForm (Create Mode UI)', () => {
     expect(deptLabel.closest('.grid')).toBe(desigLabel.closest('.grid'))
     expect(roleLabel.closest('.grid')).toBe(bioInput?.closest('.grid'))
     expect(deptLabel.closest('.grid')).not.toBe(roleLabel.closest('.grid'))
+    expect(screen.queryByText(/Auto-syncs hardware attendance/i)).not.toBeInTheDocument()
 
     // 5. Allowed Modules accordion — expand it and verify all 7 real employee modules are checked by default
     fireEvent.click(screen.getByText('Allowed Modules'))
