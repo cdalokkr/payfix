@@ -48,6 +48,7 @@ interface ParsedUserRow {
     name: string
     mobileNo: string
     dateOfBirth: string
+    joiningDate: string
     sex: 'male' | 'female'
     email: string
     departmentId: string | null
@@ -114,7 +115,7 @@ export function BulkUserImportDialog({ isOpen, onOpenChange, onSuccess }: BulkUs
                 views: [{ showGridLines: true }]
             })
 
-            const headers = ['Name', 'Mobile No', 'Date of Birth', 'Sex', 'Email']
+            const headers = ['Name', 'Mobile No', 'Date of Birth', 'Sex', 'Email', 'Joining Date (Optional)']
             const headerRow = worksheet.addRow(headers)
             headerRow.eachCell((cell) => {
                 cell.font = { bold: true, color: { argb: 'FFFFFFFF' } }
@@ -123,9 +124,9 @@ export function BulkUserImportDialog({ isOpen, onOpenChange, onSuccess }: BulkUs
             })
 
             // Sample rows
-            worksheet.addRow(['Rahul Sharma', '9876543210', '1995-08-15', 'Male', 'rahul.sharma@example.com'])
-            worksheet.addRow(['Priya Singh', '9812345678', '1998-04-22', 'Female', ''])
-            worksheet.addRow(['Amit Verma', '9898989898', '1992-11-05', 'Male', 'amit.verma@example.com'])
+            worksheet.addRow(['Rahul Sharma', '9876543210', '1995-08-15', 'Male', 'rahul.sharma@example.com', '2026-04-01'])
+            worksheet.addRow(['Priya Singh', '9812345678', '1998-04-22', 'Female', '', ''])
+            worksheet.addRow(['Amit Verma', '9898989898', '1992-11-05', 'Male', 'amit.verma@example.com', '2026-11-10'])
 
             worksheet.columns = [
                 { width: 22 },
@@ -133,6 +134,7 @@ export function BulkUserImportDialog({ isOpen, onOpenChange, onSuccess }: BulkUs
                 { width: 16 },
                 { width: 12 },
                 { width: 28 },
+                { width: 22 },
             ]
 
             const buffer = await workbook.xlsx.writeBuffer()
@@ -172,7 +174,7 @@ export function BulkUserImportDialog({ isOpen, onOpenChange, onSuccess }: BulkUs
 
             const rows: ParsedUserRow[] = []
             let headerFound = false
-            let colMap = { name: 1, mobile: 2, dob: 3, sex: 4, email: 5 }
+            let colMap = { name: 1, mobile: 2, dob: 3, sex: 4, email: 5, joiningDate: 6 }
 
             worksheet.eachRow((row, rowNumber) => {
                 const values = row.values as any[]
@@ -186,6 +188,7 @@ export function BulkUserImportDialog({ isOpen, onOpenChange, onSuccess }: BulkUs
                     const dobIdx = rowText.findIndex(t => t.includes('birth') || t.includes('dob'))
                     const sexIdx = rowText.findIndex(t => t.includes('sex') || t.includes('gender'))
                     const emailIdx = rowText.findIndex(t => t.includes('email'))
+                    const joinIdx = rowText.findIndex(t => t.includes('join'))
 
                     if (nameIdx !== -1 && mobileIdx !== -1) {
                         colMap = {
@@ -194,6 +197,7 @@ export function BulkUserImportDialog({ isOpen, onOpenChange, onSuccess }: BulkUs
                             dob: dobIdx !== -1 ? dobIdx : 3,
                             sex: sexIdx !== -1 ? sexIdx : 4,
                             email: emailIdx !== -1 ? emailIdx : 5,
+                            joiningDate: joinIdx !== -1 ? joinIdx : -1,
                         }
                         headerFound = true
                         return
@@ -211,6 +215,21 @@ export function BulkUserImportDialog({ isOpen, onOpenChange, onSuccess }: BulkUs
                         rawDob = val.toISOString().split('T')[0]
                     } else {
                         rawDob = String(val).trim()
+                    }
+                }
+                let rawJoiningDate = ''
+                if (colMap.joiningDate > 0 && values[colMap.joiningDate]) {
+                    const val = values[colMap.joiningDate]
+                    if (val instanceof Date) {
+                        rawJoiningDate = val.toISOString().split('T')[0]
+                    } else {
+                        const s = String(val).trim()
+                        if (/^\d{4}-\d{2}-\d{2}$/.test(s)) {
+                            rawJoiningDate = s
+                        } else if (/^\d{1,2}[/-]\d{1,2}[/-]\d{4}$/.test(s)) {
+                            const [dd, mm, yyyy] = s.split(/[/-]/)
+                            rawJoiningDate = `${yyyy}-${mm.padStart(2, '0')}-${dd.padStart(2, '0')}`
+                        }
                     }
                 }
                 const rawSexText = String(values[colMap.sex] || '').toLowerCase().trim()
@@ -235,6 +254,7 @@ export function BulkUserImportDialog({ isOpen, onOpenChange, onSuccess }: BulkUs
                     name: rawName,
                     mobileNo: rawMobile,
                     dateOfBirth: rawDob,
+                    joiningDate: rawJoiningDate,
                     sex,
                     email: rawEmail,
                     departmentId: null,
@@ -299,6 +319,7 @@ export function BulkUserImportDialog({ isOpen, onOpenChange, onSuccess }: BulkUs
                 name: u.name,
                 mobileNo: u.mobileNo,
                 dateOfBirth: u.dateOfBirth || null,
+                joiningDate: u.joiningDate?.trim() || null,
                 sex: u.sex,
                 email: u.email || null,
                 departmentId: u.departmentId || null,
@@ -470,6 +491,7 @@ export function BulkUserImportDialog({ isOpen, onOpenChange, onSuccess }: BulkUs
                                             <th className="py-2.5 px-3">Name</th>
                                             <th className="py-2.5 px-3">Mobile No</th>
                                             <th className="py-2.5 px-3">DOB / Sex</th>
+                                            <th className="py-2.5 px-3">Joining Date</th>
                                             <th className="py-2.5 px-3">Email (Optional)</th>
                                             <th className="py-2.5 px-3">Department</th>
                                             <th className="py-2.5 px-3">Role</th>
@@ -505,6 +527,14 @@ export function BulkUserImportDialog({ isOpen, onOpenChange, onSuccess }: BulkUs
                                                     <Badge variant="outline" className="text-[9.5px] px-1 py-0 uppercase">
                                                         {u.sex}
                                                     </Badge>
+                                                </td>
+                                                <td className="py-2 px-3 whitespace-nowrap">
+                                                    <Input
+                                                        type="date"
+                                                        value={u.joiningDate}
+                                                        onChange={(e) => handleUpdateRow(u.id, { joiningDate: e.target.value })}
+                                                        className="h-7 text-xs px-2 w-[132px]"
+                                                    />
                                                 </td>
                                                 <td className="py-2 px-3 whitespace-nowrap">
                                                     <Input

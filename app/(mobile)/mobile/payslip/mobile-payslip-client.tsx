@@ -15,7 +15,14 @@ import {
     CheckCircle,
     Lock,
     ShieldAlert,
-    ArrowLeft
+    ArrowLeft,
+    ArrowDownLeft,
+    ArrowUpRight,
+    ChevronDown,
+    ChevronUp,
+    Wallet,
+    CreditCard,
+    HandCoins
 } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -43,11 +50,20 @@ const MONTHS = [
 
 const formatCurr = (amount: number | string | null | undefined) => {
     const num = Number(amount) || 0
+    const hasFraction = Math.abs(num % 1) > 0.004
     return new Intl.NumberFormat('en-IN', {
         style: 'currency',
         currency: 'INR',
-        maximumFractionDigits: 0,
+        minimumFractionDigits: hasFraction ? 2 : 0,
+        maximumFractionDigits: 2,
     }).format(num)
+}
+
+const formatShortDate = (dateStr?: string | null) => {
+    if (!dateStr) return '—'
+    const d = new Date(`${dateStr.slice(0, 10)}T00:00:00`)
+    if (isNaN(d.getTime())) return dateStr
+    return d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: '2-digit' })
 }
 
 const numberToWords = (num: number): string => {
@@ -110,6 +126,34 @@ export function MobilePayslipClient({ profile }: { profile: any }) {
     const [month, setMonth] = useState<number>(defaultMonth)
     const [year, setYear] = useState<number>(defaultYear)
     const [isDownloading, setIsDownloading] = useState<string | null>(null)
+    const [periodPreset, setPeriodPreset] = useState<"all" | "last6" | "fy">("all")
+    const [txnTypeFilter, setTxnTypeFilter] = useState<"all" | "salary" | "advance" | "payment">("all")
+    const [expandedTxnId, setExpandedTxnId] = useState<string | null>(null)
+    const [isExportingPassbookPdf, setIsExportingPassbookPdf] = useState(false)
+
+    // Compute passbook period bounds from preset
+    const passbookPeriodInput = (() => {
+        if (periodPreset === "all") return undefined
+        if (periodPreset === "last6") {
+            const end = new Date()
+            const start = new Date(end.getFullYear(), end.getMonth() - 5, 1)
+            return {
+                fromMonth: start.getMonth() + 1,
+                fromYear: start.getFullYear(),
+                toMonth: end.getMonth() + 1,
+                toYear: end.getFullYear(),
+            }
+        }
+        // Apr-Mar financial year
+        const now = new Date()
+        const fyStartYear = now.getMonth() >= 3 ? now.getFullYear() : now.getFullYear() - 1
+        return {
+            fromMonth: 4,
+            fromYear: fyStartYear,
+            toMonth: 3,
+            toYear: fyStartYear + 1,
+        }
+    })()
 
     // Load tenant business branding for PDF letterhead
     const { data: orgData } = trpc.organization.getBranding.useQuery(undefined, {
@@ -125,9 +169,28 @@ export function MobilePayslipClient({ profile }: { profile: any }) {
         { month, year },
         { enabled: isAccessible }
     )
-    const { data: paybook, isLoading: isPaybookLoading } = trpc.salary.getMyPaybook.useQuery(undefined, {
-        enabled: isAccessible && activeTab === "passbook"
-    })
+    const { data: paybook, isLoading: isPaybookLoading } = trpc.salary.getMyPaybook.useQuery(
+        passbookPeriodInput,
+        { enabled: isAccessible && activeTab === "passbook" }
+    )
+
+    const passbookEntries = paybook?.entries || []
+    const filteredPassbookEntries = txnTypeFilter === "all"
+        ? passbookEntries
+        : passbookEntries.filter((e: any) => e.type === txnTypeFilter)
+    const passbookSummary = paybook?.summary || {
+        openingBalance: 0,
+        closingBalance: 0,
+        totalGrossEarning: 0,
+        totalDeductions: 0,
+        totalNetEarning: 0,
+        totalTakeHome: 0,
+        totalAdvancesTaken: 0,
+        totalAdvanceRecovered: 0,
+        totalCarryForwardGenerated: 0,
+        totalPaid: 0,
+        pendingAdvanceBalance: 0,
+    }
 
     const months = Array.from({ length: 12 }, (_, i) => ({
         value: i + 1,
@@ -153,6 +216,14 @@ export function MobilePayslipClient({ profile }: { profile: any }) {
             
             const doc = new jsPDF();
             
+            const monthDaysCount = Number(bd?.total_working_days ?? slip.total_working_days ?? new Date(slip.year, slip.month, 0).getDate());
+            const eligibleWorkingDays = bd?.eligible_working_days !== undefined
+                ? Number(bd.eligible_working_days)
+                : Math.max(0, monthDaysCount - Number(bd?.pre_joining_days || 0));
+            const isProrated = Number(bd?.pre_joining_days || 0) > 0;
+            const monthlyBasic = Number(bd?.monthly_basic_salary ?? bd?.basic_salary ?? 0);
+            const proratedSuffix = isProrated ? ` (${eligibleWorkingDays} Days)` : '';
+
             // Add official tenant business letterhead with logo, address & GSTIN
             const startY = await addTenantPdfHeader(doc, orgData?.branding, {
                 title: "SALARY SLIP",
@@ -160,12 +231,12 @@ export function MobilePayslipClient({ profile }: { profile: any }) {
             });
             
             const tableBodyRows = [
-                ['Employee Name', profile.full_name || '—', 'Month Days', bd?.total_working_days || '—'],
-                ['Designation', profile.designation?.name || '—', 'Present Days', slip.total_present_days || '—'],
+                ['Employee Name', profile.full_name || '—', 'Working Days', String(eligibleWorkingDays)],
+                ['Designation', profile.designation?.name || '—', 'Present Days', slip.total_present_days ?? '—'],
                 ['Email', profile.email || '—', 'Half Days', bd?.half_days || '0'],
-                ['Month / Year', `${monthName} ${slip.year}`, 'Leaves', slip.total_leaves != null ? String(Number(slip.total_leaves)) : '—'],
-                ['Status', slip.paid_mode ? 'Paid' : 'Unpaid', 'Absent Days', bd?.absent_days || '—'],
-                ['', '', 'Extra Days', bd?.extra_days || '0'],
+                ['Month / Year', `${monthName} ${slip.year} (${monthDaysCount} Days)`, 'Leaves', slip.total_leaves != null ? String(Number(slip.total_leaves)) : '—'],
+                ['Basic (Monthly)', `Rs. ${monthlyBasic.toFixed(2)}`, 'Absent Days', bd?.absent_days ?? '0'],
+                ['Status', slip.paid_mode ? 'Paid' : 'Unpaid', 'Extra Days', bd?.extra_days || '0'],
             ];
 
             autoTable(doc, {
@@ -180,12 +251,12 @@ export function MobilePayslipClient({ profile }: { profile: any }) {
             });
             
             const eItems = bd ? [
-                { label: 'Basic Salary', amount: bd.basic_salary },
-                { label: 'HRA', amount: bd.hra },
-                { label: 'DA', amount: bd.da },
-                { label: 'TA', amount: bd.ta },
-                { label: 'Special Allowance', amount: bd.special_allowance },
-                { label: 'Incentive', amount: bd.incentive },
+                { label: isProrated ? `Salary (${eligibleWorkingDays} Days)` : 'Basic Salary', amount: bd.basic_salary },
+                { label: `HRA${proratedSuffix}`, amount: bd.hra },
+                { label: `DA${proratedSuffix}`, amount: bd.da },
+                { label: `TA${proratedSuffix}`, amount: bd.ta },
+                { label: `Special Allowance${proratedSuffix}`, amount: bd.special_allowance },
+                { label: `Incentive${proratedSuffix}`, amount: bd.incentive },
                 ...(Number(bd.monthly_bonus) > 0 ? [{ label: bd.bonus_title || 'Monthly Bonus / Incentive', amount: bd.monthly_bonus }] : []),
                 ...(Number(bd.extra_day_payment) > 0 ? [{ label: 'Extra Days Payment', amount: bd.extra_day_payment }] : []),
                 ...(Number(bd.extra_shift_payment) > 0 ? [{ label: `Extra Shift Pay (${bd.extra_shift_equivalent_days || 1} shifts)`, amount: bd.extra_shift_payment }] : []),
@@ -308,6 +379,70 @@ export function MobilePayslipClient({ profile }: { profile: any }) {
 
 
 
+    const handleExportPassbookPdf = async () => {
+        if (!paybook) return
+        setIsExportingPassbookPdf(true)
+        try {
+            const [{ default: jsPDF }, { default: autoTable }] = await Promise.all([
+                import('jspdf'),
+                import('jspdf-autotable'),
+            ])
+            const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' })
+            const periodLabel = periodPreset === 'all' ? 'All Periods' : periodPreset === 'last6' ? 'Last 6 Months' : 'Current FY (Apr–Mar)'
+            const startY = await addTenantPdfHeader(doc, orgData?.branding, {
+                title: "SALARY PASSBOOK",
+                subtitle: `${profile.full_name || profile.email} · ${periodLabel}`,
+            })
+
+            const rows = filteredPassbookEntries.map((e: any) => {
+                const totalDed = e.type === 'salary' ? Number((e.deduction + e.advanceRecovered).toFixed(2)) : 0
+                return [
+                    formatShortDate(e.date),
+                    `${e.title}\n${e.particulars || ''}`,
+                    e.type === 'salary' ? formatCurr(e.grossEarning) : '—',
+                    e.type === 'salary' && totalDed > 0 ? `-${formatCurr(totalDed)}` : '—',
+                    e.type === 'salary' ? formatCurr(e.takeHome) : '—',
+                    e.type === 'salary' && e.carryForwardGenerated > 0 ? formatCurr(e.carryForwardGenerated) : '—',
+                    e.type === 'advance' ? `-${formatCurr(e.advanceTaken)}` : e.type === 'payment' ? `-${formatCurr(e.paidAmount)}` : '—',
+                    formatCurr(e.runningBalance),
+                ]
+            })
+
+            const totalCombinedDed = Number((passbookSummary.totalDeductions + passbookSummary.totalAdvanceRecovered).toFixed(2))
+            rows.push([
+                'TOTAL',
+                'Period Summary',
+                formatCurr(passbookSummary.totalGrossEarning),
+                totalCombinedDed > 0 ? `-${formatCurr(totalCombinedDed)}` : '—',
+                formatCurr(passbookSummary.totalTakeHome),
+                passbookSummary.totalCarryForwardGenerated > 0 ? formatCurr(passbookSummary.totalCarryForwardGenerated) : '—',
+                `-${formatCurr(passbookSummary.totalAdvancesTaken + passbookSummary.totalPaid)}`,
+                formatCurr(passbookSummary.closingBalance),
+            ])
+
+            autoTable(doc, {
+                startY,
+                head: [['Date', 'Type & Particulars', 'Gross Earning', 'Deduction (incl. Adv)', 'Net Salary', 'CF Value', 'Adv / Paid (Dr -)', 'Balance']],
+                body: rows,
+                theme: 'grid',
+                headStyles: { fillColor: [30, 41, 59], textColor: [255, 255, 255], fontSize: 8 },
+                styles: { fontSize: 7.5, cellPadding: 2.2 },
+                columnStyles: {
+                    2: { halign: 'right' },
+                    3: { halign: 'right' },
+                    4: { halign: 'right', fontStyle: 'bold' },
+                    5: { halign: 'right' },
+                    6: { halign: 'right' },
+                    7: { halign: 'right', fontStyle: 'bold' },
+                },
+            })
+
+            doc.save(`Salary_Passbook_${(profile.full_name || 'Staff').replace(/[^a-zA-Z0-9_-]/g, '_')}.pdf`)
+        } finally {
+            setIsExportingPassbookPdf(false)
+        }
+    }
+
     if (!isAccessLoading && !isAccessible) {
         return (
             <div className="flex flex-col items-center justify-center min-h-[60vh] px-6 text-center space-y-4">
@@ -337,13 +472,30 @@ export function MobilePayslipClient({ profile }: { profile: any }) {
             {/* Fixed Top Section */}
             <div className="flex-none px-4 pt-3 pb-3 space-y-3 z-10 bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800 shadow-sm relative">
                 {/* Header */}
-                <header className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                        <Receipt className="w-5 h-5 text-orange-500" />
-                        <h1 className="text-lg font-black tracking-tight flex items-center gap-2">
+                <header className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                        <Receipt className="w-5 h-5 text-orange-500 shrink-0" />
+                        <h1 className="text-lg font-black tracking-tight truncate">
                             My PaySlips
                         </h1>
                     </div>
+                    {activeTab === "passbook" && (
+                        <div className="flex items-center gap-1.5 shrink-0">
+                            <span className="px-2 py-0.5 rounded-full bg-slate-200/70 dark:bg-slate-800 text-[10px] font-bold text-slate-600 dark:text-slate-300">
+                                {filteredPassbookEntries.length} Txns
+                            </span>
+                            <Button
+                                variant="outline"
+                                size="sm"
+                                className="h-7 px-2.5 text-[11px] font-bold gap-1 rounded-lg"
+                                onClick={handleExportPassbookPdf}
+                                disabled={isExportingPassbookPdf || !paybook}
+                            >
+                                {isExportingPassbookPdf ? <Loader2 className="w-3 h-3 animate-spin" /> : <Download className="w-3 h-3" />}
+                                PDF
+                            </Button>
+                        </div>
+                    )}
                 </header>
 
                 {/* Tabs switcher */}
@@ -449,13 +601,20 @@ export function MobilePayslipClient({ profile }: { profile: any }) {
                             <motion.div variants={containerVars} initial="hidden" animate="show" className="space-y-3">
                                 {payslips.map((slip: any) => {
                                     const bd = slip.salary_breakdown as Record<string, any> | null
+                                    const monthDaysCount = Number(bd?.total_working_days ?? slip.total_working_days ?? new Date(slip.year, slip.month, 0).getDate())
+                                    const eligibleDays = bd?.eligible_working_days !== undefined
+                                        ? Number(bd.eligible_working_days)
+                                        : Math.max(0, monthDaysCount - Number(bd?.pre_joining_days || 0))
+                                    const isProrated = Number(bd?.pre_joining_days || 0) > 0
+                                    const monthlyBasic = Number(bd?.monthly_basic_salary ?? bd?.basic_salary ?? 0)
+                                    const pfx = isProrated ? ` (${eligibleDays}d)` : ''
                                     const cardEarnings = bd ? [
-                                        { label: 'Basic', amount: bd.basic_salary },
-                                        { label: 'HRA', amount: bd.hra },
-                                        { label: 'DA', amount: bd.da },
-                                        { label: 'TA', amount: bd.ta },
-                                        { label: 'Special Allow.', amount: bd.special_allowance },
-                                        { label: 'Incentive', amount: bd.incentive },
+                                        { label: isProrated ? `Salary (${eligibleDays} Days)` : 'Basic', amount: bd.basic_salary },
+                                        { label: `HRA${pfx}`, amount: bd.hra },
+                                        { label: `DA${pfx}`, amount: bd.da },
+                                        { label: `TA${pfx}`, amount: bd.ta },
+                                        { label: `Special Allow.${pfx}`, amount: bd.special_allowance },
+                                        { label: `Incentive${pfx}`, amount: bd.incentive },
                                         ...(Number(bd.monthly_bonus) > 0 ? [{ label: bd.bonus_title || 'Monthly Bonus', amount: bd.monthly_bonus }] : []),
                                         ...(Number(bd.extra_day_payment) > 0 ? [{ label: 'Extra Days Pay', amount: bd.extra_day_payment }] : []),
                                         ...(Number(bd.extra_shift_payment) > 0 ? [{ label: `Extra Shift Pay (${bd.extra_shift_equivalent_days || 1}s)`, amount: bd.extra_shift_payment }] : []),
@@ -497,8 +656,13 @@ export function MobilePayslipClient({ profile }: { profile: any }) {
                                                     <div className="w-10 h-10 rounded-xl bg-orange-50 dark:bg-orange-500/10 flex items-center justify-center shrink-0">
                                                         <Receipt className="w-5 h-5 text-orange-600 dark:text-orange-400" />
                                                     </div>
-                                                    <div className="text-base font-black text-slate-900 dark:text-white leading-none">
-                                                        {MONTHS[slip.month - 1]} {slip.year}
+                                                    <div className="min-w-0">
+                                                        <div className="text-base font-black text-slate-900 dark:text-white leading-tight">
+                                                            {MONTHS[slip.month - 1]} {slip.year} ({monthDaysCount} Days)
+                                                        </div>
+                                                        <div className="text-[10px] font-semibold text-slate-500 dark:text-slate-400">
+                                                            Basic (Monthly): {formatCurr(monthlyBasic)}
+                                                        </div>
                                                     </div>
                                                 </div>
                                                 <div className="flex items-center gap-1.5">
@@ -540,8 +704,8 @@ export function MobilePayslipClient({ profile }: { profile: any }) {
                                              {/* Attendance Stats */}
                                              <div className="grid grid-cols-6 gap-1 pt-3 border-t border-slate-100 dark:border-slate-800 text-center">
                                                  <div className="flex flex-col items-center justify-center py-2 px-0 rounded-xl border border-slate-100 dark:border-slate-800/80 bg-slate-50/50 dark:bg-slate-800/20">
-                                                     <span className="text-[9px] font-black uppercase tracking-tighter text-slate-400 dark:text-slate-500">Month</span>
-                                                     <span className="text-sm font-black text-slate-800 dark:text-slate-200 mt-0.5">{bd?.total_working_days ?? slip.total_working_days ?? '—'}</span>
+                                                     <span className="text-[9px] font-black uppercase tracking-tighter text-slate-400 dark:text-slate-500">Work</span>
+                                                     <span className="text-sm font-black text-slate-800 dark:text-slate-200 mt-0.5">{eligibleDays}</span>
                                                  </div>
                                                  <div className="flex flex-col items-center justify-center py-2 px-0 rounded-xl border border-emerald-100 dark:border-emerald-950/40 bg-emerald-50/30 dark:bg-emerald-950/15">
                                                      <span className="text-[9px] font-black uppercase tracking-tighter text-emerald-600/70 dark:text-emerald-500/50">Present</span>
@@ -607,10 +771,10 @@ export function MobilePayslipClient({ profile }: { profile: any }) {
                                                 )}
                                             </div>
 
-                                            {/* Net Pay */}
-                                            <div className="mt-4 pt-4 border-t-2 border-dashed border-slate-200 dark:border-slate-800 flex justify-between items-center">
-                                                <span className="text-xs font-black uppercase tracking-wider text-slate-500">Net Pay</span>
-                                                <span className="text-xl font-black text-emerald-600 dark:text-emerald-400 tracking-tight">{formatCurr(slip.take_home)}</span>
+                                            {/* Net Pay Solid Emerald Card */}
+                                            <div className="mt-4 bg-emerald-600 dark:bg-emerald-700 rounded-xl px-4 py-3 flex justify-between items-center text-white shadow-sm">
+                                                <span className="text-[11px] font-black uppercase tracking-wider opacity-90">Net Pay</span>
+                                                <span className="text-xl font-black tracking-tight tabular-nums">{formatCurr(slip.take_home)}</span>
                                             </div>
 
                                             {/* Carry-Forward Notice */}
@@ -659,114 +823,268 @@ export function MobilePayslipClient({ profile }: { profile: any }) {
                         )}
                     </div>
                 ) : (
-                    /* Passbook View */
-                    <div className="space-y-4">
-                        <div className="flex items-center justify-between px-1">
-                            <h2 className="text-xs font-black uppercase tracking-widest text-slate-500">Salary Passbook</h2>
-                            <Badge variant="secondary" className="bg-slate-200/50 dark:bg-slate-800 text-slate-600 dark:text-slate-400 font-black rounded-lg">
-                                {paybook?.length || 0} Records
-                            </Badge>
-                        </div>
-
+                    /* Compact One-Screen Chronological Salary Passbook */
+                    <div className="space-y-2.5">
                         {isPaybookLoading ? (
-                            <div className="flex flex-col items-center justify-center min-h-[280px] p-6 bg-white dark:bg-slate-900 border dark:border-slate-800 rounded-[1.5rem] shadow-sm space-y-4">
-                                <div className="relative flex items-center justify-center">
-                                    {/* Spinner animation */}
-                                    <motion.div
-                                        animate={{ rotate: 360 }}
-                                        transition={{ repeat: Infinity, duration: 1.2, ease: "linear" }}
-                                        className="w-12 h-12 rounded-full border-4 border-slate-100 dark:border-slate-800 border-t-orange-500 dark:border-t-orange-400"
-                                    />
-                                    {/* Inner glowing core */}
-                                    <div className="absolute w-4 h-4 rounded-full bg-orange-500/20 dark:bg-orange-400/20 blur-sm animate-pulse" />
-                                </div>
-                                <div className="text-center space-y-1">
-                                    <h4 className="text-sm font-black text-slate-800 dark:text-slate-200 tracking-wide animate-pulse">
-                                        Fetching Passbook Data...
-                                    </h4>
-                                    <p className="text-[11px] font-semibold text-slate-400 dark:text-slate-500 uppercase tracking-widest">
-                                        Connecting to database
-                                    </p>
-                                </div>
+                            <div className="flex flex-col items-center justify-center min-h-[240px] p-6 bg-white dark:bg-slate-900 border dark:border-slate-800 rounded-2xl shadow-sm space-y-3">
+                                <motion.div
+                                    animate={{ rotate: 360 }}
+                                    transition={{ repeat: Infinity, duration: 1.2, ease: "linear" }}
+                                    className="w-10 h-10 rounded-full border-4 border-slate-100 dark:border-slate-800 border-t-orange-500"
+                                />
+                                <p className="text-xs font-bold text-slate-500">Fetching Salary Passbook...</p>
                             </div>
-                        ) : !paybook || paybook.length === 0 ? (
-                            <motion.div
-                                initial={{ opacity: 0, scale: 0.95 }}
-                                animate={{ opacity: 1, scale: 1 }}
-                                className="bg-white dark:bg-slate-900 border dark:border-slate-800 rounded-[1.5rem] p-8 text-center flex flex-col items-center justify-center min-h-[200px]"
-                            >
-                                <div className="w-16 h-16 bg-slate-100 dark:bg-slate-800 rounded-full flex items-center justify-center mb-4">
-                                    <Receipt className="w-8 h-8 text-slate-400" />
-                                </div>
-                                <h3 className="text-base font-black text-slate-900 dark:text-white mb-1">No Passbook Records</h3>
-                                <p className="text-[13px] font-medium text-slate-500 max-w-[220px] leading-snug">
-                                    No generated salary slips found to build your passbook.
-                                </p>
-                            </motion.div>
                         ) : (
-                            <motion.div
-                                variants={containerVars}
-                                initial="hidden"
-                                animate="show"
-                                className="bg-white dark:bg-slate-900 border dark:border-slate-800 rounded-[1.5rem] overflow-hidden shadow-md"
-                            >
-                                <div className="overflow-x-auto">
-                                    <table className="w-full text-left border-collapse">
-                                        <thead>
-                                            <tr className="bg-slate-100 dark:bg-slate-800/50 text-[10px] font-black uppercase tracking-wider text-slate-500 border-b border-slate-200 dark:border-slate-800">
-                                                <th className="px-4 py-3">Month-Year</th>
-                                                <th className="px-4 py-3 text-right">Net Salary</th>
-                                                <th className="px-4 py-3 text-right">Paid Amount</th>
-                                                <th className="px-4 py-3 text-right">Balance</th>
-                                            </tr>
-                                        </thead>
-                                        <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
-                                            {paybook.map((slip: any) => {
-                                                const netSalary = Number(slip.take_home) || 0
-                                                const paidAmount = slip.payments?.reduce((s: number, p: any) => s + (Number(p.amount) || 0), 0) || 0
-                                                const balance = netSalary - paidAmount
-                                                const monthYear = `${MONTHS[slip.month - 1].slice(0, 3)} ${slip.year}`
-                                                
+                            <>
+                                {/* Compact 2x2 KPI Grid (Row 1: Amount Due & Net Earn | Row 2: Paid & Advances) */}
+                                <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-2.5 shadow-sm space-y-2">
+                                    <div className="grid grid-cols-2 gap-1.5">
+                                        <div className="rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200/60 dark:border-amber-800/40 px-2.5 py-1.5">
+                                            <div className="flex items-center gap-1 text-[9px] font-black uppercase tracking-wider text-amber-700 dark:text-amber-400">
+                                                <Wallet className="w-3 h-3" /> Amount Due
+                                            </div>
+                                            <div className="text-base font-black tabular-nums text-amber-700 dark:text-amber-300 leading-tight mt-0.5">
+                                                {formatCurr(passbookSummary.closingBalance)}
+                                            </div>
+                                        </div>
+                                        <div className="rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200/60 dark:border-emerald-800/40 px-2.5 py-1.5">
+                                            <div className="flex items-center gap-1 text-[9px] font-black uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
+                                                <TrendingUp className="w-3 h-3" /> Net Earn
+                                            </div>
+                                            <div className="text-base font-black tabular-nums text-emerald-700 dark:text-emerald-300 leading-tight mt-0.5">
+                                                {formatCurr(passbookSummary.totalNetEarning)}
+                                            </div>
+                                        </div>
+                                        <div className="rounded-xl bg-blue-50 dark:bg-blue-950/30 border border-blue-200/60 dark:border-blue-800/40 px-2.5 py-1.5">
+                                            <div className="flex items-center gap-1 text-[9px] font-black uppercase tracking-wider text-blue-700 dark:text-blue-400">
+                                                <CreditCard className="w-3 h-3" /> Paid
+                                            </div>
+                                            <div className="text-sm font-black tabular-nums text-blue-700 dark:text-blue-300 leading-tight mt-0.5">
+                                                {formatCurr(passbookSummary.totalPaid)}
+                                            </div>
+                                        </div>
+                                        <div className="rounded-xl bg-violet-50 dark:bg-violet-950/30 border border-violet-200/60 dark:border-violet-800/40 px-2.5 py-1.5">
+                                            <div className="flex items-center gap-1 text-[9px] font-black uppercase tracking-wider text-violet-700 dark:text-violet-400">
+                                                <HandCoins className="w-3 h-3" /> Advances
+                                            </div>
+                                            <div className="text-sm font-black tabular-nums text-violet-700 dark:text-violet-300 leading-tight mt-0.5">
+                                                {formatCurr(passbookSummary.totalAdvancesTaken)}
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    {/* Compact 2-Row Breakdown Strip: Gross & Ded | Recov & Pend/CF */}
+                                    <div className="grid grid-cols-2 gap-x-3 gap-y-1 pt-1.5 border-t border-slate-100 dark:border-slate-800 text-[10px]">
+                                        <div className="flex items-center justify-between">
+                                            <span className="text-slate-500 font-semibold">Gross</span>
+                                            <span className="font-bold tabular-nums text-slate-800 dark:text-slate-200">{formatCurr(passbookSummary.totalGrossEarning)}</span>
+                                        </div>
+                                        <div className="flex items-center justify-between">
+                                            <span className="text-slate-500 font-semibold">Ded</span>
+                                            <span className="font-bold tabular-nums text-rose-600">{formatCurr(passbookSummary.totalDeductions)}</span>
+                                        </div>
+                                        <div className="flex items-center justify-between">
+                                            <span className="text-slate-500 font-semibold">Recov</span>
+                                            <span className="font-bold tabular-nums text-amber-600">{formatCurr(passbookSummary.totalAdvanceRecovered)}</span>
+                                        </div>
+                                        <div className="flex items-center justify-between">
+                                            <span className="text-slate-500 font-semibold">Pend/CF</span>
+                                            <span className={`font-bold tabular-nums ${passbookSummary.pendingAdvanceBalance > 0 ? 'text-rose-600' : 'text-emerald-600'}`}>
+                                                {formatCurr(passbookSummary.pendingAdvanceBalance)}
+                                            </span>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                {/* Inline Period & Type Filters */}
+                                <div className="flex items-center gap-1.5 justify-between">
+                                    <Select value={periodPreset} onValueChange={(v) => setPeriodPreset(v as any)}>
+                                        <SelectTrigger className="h-8 text-[11px] font-bold rounded-xl bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 w-[118px] px-2.5">
+                                            <SelectValue />
+                                        </SelectTrigger>
+                                        <SelectContent className="rounded-xl">
+                                            <SelectItem value="all" className="text-xs font-medium">All Periods</SelectItem>
+                                            <SelectItem value="last6" className="text-xs font-medium">Last 6 Months</SelectItem>
+                                            <SelectItem value="fy" className="text-xs font-medium">Current FY</SelectItem>
+                                        </SelectContent>
+                                    </Select>
+
+                                    <div className="flex items-center gap-1 bg-slate-200/60 dark:bg-slate-900 p-0.5 rounded-xl">
+                                        {([
+                                            { id: 'all', label: 'All' },
+                                            { id: 'salary', label: 'Sal' },
+                                            { id: 'advance', label: 'Adv' },
+                                            { id: 'payment', label: 'Paid' },
+                                        ] as const).map((tab) => (
+                                            <button
+                                                key={tab.id}
+                                                type="button"
+                                                onClick={() => setTxnTypeFilter(tab.id)}
+                                                className={`px-2 py-1 text-[10px] font-black rounded-lg transition-all ${
+                                                    txnTypeFilter === tab.id
+                                                        ? 'bg-white dark:bg-slate-800 text-orange-600 dark:text-orange-400 shadow-xs'
+                                                        : 'text-slate-500 hover:text-slate-700 dark:hover:text-slate-300'
+                                                }`}
+                                            >
+                                                {tab.label}
+                                            </button>
+                                        ))}
+                                    </div>
+                                </div>
+
+                                {/* 3-Column No-Horizontal-Scroll Ledger with Tap-to-Expand Drawer */}
+                                {filteredPassbookEntries.length === 0 ? (
+                                    <div className="bg-white dark:bg-slate-900 border dark:border-slate-800 rounded-2xl p-8 text-center">
+                                        <Receipt className="w-7 h-7 text-slate-400 mx-auto mb-2" />
+                                        <h3 className="text-sm font-black text-slate-900 dark:text-white">No Passbook Entries</h3>
+                                        <p className="text-xs text-slate-500 mt-1">No transactions found for this filter.</p>
+                                    </div>
+                                ) : (
+                                    <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl overflow-hidden shadow-sm">
+                                        <div className="grid grid-cols-[minmax(0,1fr)_82px_84px] gap-1 px-2.5 py-2 bg-slate-100 dark:bg-slate-800/70 text-[9px] font-black uppercase tracking-wider text-slate-500 border-b border-slate-200 dark:border-slate-800">
+                                            <div>Date &amp; Transaction</div>
+                                            <div className="text-right">Cr(+)/Dr(−)</div>
+                                            <div className="text-right">Balance</div>
+                                        </div>
+
+                                        <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
+                                            {filteredPassbookEntries.map((entry: any) => {
+                                                const isSalary = entry.type === 'salary'
+                                                const isAdvance = entry.type === 'advance'
+                                                const isExpanded = expandedTxnId === entry.id
+                                                const totalSalaryDed = isSalary ? Number((entry.deduction + entry.advanceRecovered).toFixed(2)) : 0
+                                                const mainAmount = isSalary
+                                                    ? `+${formatCurr(entry.netEarning)}`
+                                                    : isAdvance
+                                                    ? `-${formatCurr(entry.advanceTaken)}`
+                                                    : `-${formatCurr(entry.paidAmount)}`
+
                                                 return (
-                                                    <tr key={slip.id} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/30 transition-colors">
-                                                        <td className="px-4 py-3.5 font-bold text-slate-900 dark:text-white">{monthYear}</td>
-                                                        <td className="px-4 py-3.5 text-right font-semibold text-slate-700 dark:text-slate-300 tabular-nums">{formatCurr(netSalary)}</td>
-                                                        <td className="px-4 py-3.5 text-right tabular-nums">
-                                                            {paidAmount > 0 ? (
-                                                                <span className="font-bold text-emerald-600">{formatCurr(paidAmount)}</span>
-                                                            ) : (
-                                                                <span className="font-medium text-slate-400 dark:text-slate-600">Unpaid</span>
-                                                            )}
-                                                        </td>
-                                                        <td className="px-4 py-3.5 text-right tabular-nums">
-                                                            {balance > 0 ? (
-                                                                <span className="font-bold text-orange-500">{formatCurr(balance)}</span>
-                                                            ) : (
-                                                                <span className="font-bold text-slate-400 dark:text-slate-600">0</span>
-                                                            )}
-                                                        </td>
-                                                    </tr>
+                                                    <div key={entry.id}>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => setExpandedTxnId(isExpanded ? null : entry.id)}
+                                                            className="w-full text-left grid grid-cols-[minmax(0,1fr)_82px_84px] gap-1 items-center px-2.5 py-2 hover:bg-slate-50/70 dark:hover:bg-slate-800/30 transition-colors"
+                                                        >
+                                                            <div className="min-w-0">
+                                                                <div className="flex items-center gap-1 min-w-0">
+                                                                    <span className={`inline-flex items-center gap-0.5 px-1 py-0.5 rounded text-[8.5px] font-black shrink-0 ${
+                                                                        isSalary
+                                                                            ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-400'
+                                                                            : isAdvance
+                                                                            ? 'bg-amber-100 text-amber-700 dark:bg-amber-950/50 dark:text-amber-400'
+                                                                            : 'bg-blue-100 text-blue-700 dark:bg-blue-950/50 dark:text-blue-400'
+                                                                    }`}>
+                                                                        {isSalary ? <ArrowDownLeft className="w-2.5 h-2.5" /> : <ArrowUpRight className="w-2.5 h-2.5" />}
+                                                                        {isSalary ? 'Sal' : isAdvance ? 'Adv' : 'Paid'}
+                                                                    </span>
+                                                                    <span className="text-[11px] font-bold text-slate-900 dark:text-white truncate">
+                                                                        {entry.title}
+                                                                    </span>
+                                                                    {isExpanded
+                                                                        ? <ChevronUp className="w-3 h-3 text-slate-400 shrink-0" />
+                                                                        : <ChevronDown className="w-3 h-3 text-slate-400 shrink-0" />
+                                                                    }
+                                                                </div>
+                                                                <div className="text-[9.5px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                                                                    {formatShortDate(entry.date)} · {isSalary ? `Slip ${formatCurr(entry.takeHome)}` : entry.particulars}
+                                                                </div>
+                                                            </div>
+
+                                                            <div className="text-right">
+                                                                <div className={`text-[11px] font-black tabular-nums ${
+                                                                    isSalary ? 'text-emerald-600 dark:text-emerald-400' : isAdvance ? 'text-rose-600 dark:text-rose-400' : 'text-blue-600 dark:text-blue-400'
+                                                                }`}>
+                                                                    {mainAmount}
+                                                                </div>
+                                                                <div className="text-[8.5px] font-semibold text-slate-400 truncate">
+                                                                    {isSalary && entry.advanceRecovered > 0
+                                                                        ? `Rec ${formatCurr(entry.advanceRecovered)}`
+                                                                        : entry.statusLabel}
+                                                                </div>
+                                                            </div>
+
+                                                            <div className="text-right">
+                                                                <div className={`text-[11px] font-black tabular-nums ${
+                                                                    entry.runningBalance >= 0 ? 'text-amber-600 dark:text-amber-400' : 'text-rose-600 dark:text-rose-400'
+                                                                }`}>
+                                                                    {formatCurr(entry.runningBalance)}
+                                                                </div>
+                                                                <div className="text-[8px] font-black uppercase tracking-wider text-slate-400">
+                                                                    {entry.runningBalance >= 0 ? 'DUE' : 'ADV'}
+                                                                </div>
+                                                            </div>
+                                                        </button>
+
+                                                        {isExpanded && (
+                                                            <div className="px-3 pb-2.5 pt-1 bg-slate-50/90 dark:bg-slate-800/40 border-t border-dashed border-slate-200 dark:border-slate-700/70 text-[10px] space-y-1.5">
+                                                                {isSalary ? (
+                                                                    <div className="grid grid-cols-2 gap-x-3 gap-y-1">
+                                                                        <div className="flex justify-between">
+                                                                            <span className="text-slate-500">Gross Earning</span>
+                                                                            <span className="font-bold tabular-nums">{formatCurr(entry.grossEarning)}</span>
+                                                                        </div>
+                                                                        <div className="flex justify-between">
+                                                                            <span className="text-slate-500">Deduction</span>
+                                                                            <span className="font-bold tabular-nums text-rose-600">
+                                                                                {totalSalaryDed > 0 ? formatCurr(totalSalaryDed) : '₹0'}
+                                                                            </span>
+                                                                        </div>
+                                                                        <div className="flex justify-between">
+                                                                            <span className="text-slate-500">Net Salary</span>
+                                                                            <span className="font-bold tabular-nums text-emerald-600">{formatCurr(entry.takeHome)}</span>
+                                                                        </div>
+                                                                        <div className="flex justify-between">
+                                                                            <span className="text-slate-500">CF Value</span>
+                                                                            <span className="font-bold tabular-nums text-rose-600">
+                                                                                {entry.carryForwardGenerated > 0 ? formatCurr(entry.carryForwardGenerated) : '—'}
+                                                                            </span>
+                                                                        </div>
+                                                                        {entry.advanceRecovered > 0 && (
+                                                                            <div className="col-span-2 flex justify-between pt-0.5 border-t border-slate-200/70 dark:border-slate-700/50">
+                                                                                <span className="text-amber-600">Incl. Adv. Recovery</span>
+                                                                                <span className="font-bold tabular-nums text-amber-600">{formatCurr(entry.advanceRecovered)}</span>
+                                                                            </div>
+                                                                        )}
+                                                                        {entry.statutoryDeduction > 0 && (
+                                                                            <div className="col-span-2 flex justify-between">
+                                                                                <span className="text-indigo-600 dark:text-indigo-400">Incl. PF / ESI</span>
+                                                                                <span className="font-bold tabular-nums text-indigo-600 dark:text-indigo-400">{formatCurr(entry.statutoryDeduction)}</span>
+                                                                            </div>
+                                                                        )}
+                                                                    </div>
+                                                                ) : null}
+                                                                {entry.particulars && (
+                                                                    <p className="text-[9.5px] text-slate-500 dark:text-slate-400 leading-snug">
+                                                                        {entry.particulars}
+                                                                    </p>
+                                                                )}
+                                                            </div>
+                                                        )}
+                                                    </div>
                                                 )
                                             })}
-                                        </tbody>
-                                        <tfoot>
-                                            {(() => {
-                                                const totalNet = paybook.reduce((sum: number, s: any) => sum + (Number(s.take_home) || 0), 0)
-                                                const totalPaid = paybook.reduce((sum: number, s: any) => sum + (s.payments?.reduce((pSum: number, p: any) => pSum + (Number(p.amount) || 0), 0) || 0), 0)
-                                                const totalBalance = totalNet - totalPaid
-                                                return (
-                                                    <tr className="bg-slate-50 dark:bg-slate-800/30 font-black text-xs border-t-2 border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white">
-                                                        <td className="px-4 py-4 uppercase tracking-wider text-[10px] text-slate-500">Total All</td>
-                                                        <td className="px-4 py-4 text-right tabular-nums text-slate-900 dark:text-white">{formatCurr(totalNet)}</td>
-                                                        <td className="px-4 py-4 text-right tabular-nums text-emerald-600">{formatCurr(totalPaid)}</td>
-                                                        <td className="px-4 py-4 text-right tabular-nums text-orange-500">{formatCurr(totalBalance)}</td>
-                                                    </tr>
-                                                )
-                                            })()}
-                                        </tfoot>
-                                    </table>
-                                </div>
-                            </motion.div>
+                                        </div>
+
+                                        {/* Sticky Period Totals Footer */}
+                                        <div className="sticky bottom-0 grid grid-cols-[minmax(0,1fr)_82px_84px] gap-1 items-center px-2.5 py-2 bg-slate-100 dark:bg-slate-800 border-t-2 border-slate-200 dark:border-slate-700">
+                                            <div className="min-w-0">
+                                                <div className="text-[9px] font-black uppercase tracking-wider text-slate-500">Period Totals</div>
+                                                <div className="text-[9px] text-slate-500 truncate tabular-nums">
+                                                    G {formatCurr(passbookSummary.totalGrossEarning)} · D {formatCurr(passbookSummary.totalDeductions)}
+                                                </div>
+                                            </div>
+                                            <div className="text-right tabular-nums leading-tight">
+                                                <div className="text-[10px] font-black text-emerald-600 dark:text-emerald-400">+{formatCurr(passbookSummary.totalNetEarning)}</div>
+                                                <div className="text-[9px] font-bold text-rose-600 dark:text-rose-400">-{formatCurr(passbookSummary.totalAdvancesTaken + passbookSummary.totalPaid)}</div>
+                                            </div>
+                                            <div className="text-right text-[11px] font-black tabular-nums text-amber-600 dark:text-amber-400">
+                                                {formatCurr(passbookSummary.closingBalance)}
+                                            </div>
+                                        </div>
+                                    </div>
+                                )}
+                            </>
                         )}
                     </div>
                 )}

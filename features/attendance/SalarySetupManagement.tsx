@@ -89,6 +89,11 @@ const salarySetupSchema = z.object({
     esiFixedAmount: z.string(),
     effectiveFromMonth: z.number().min(1).max(12),
     effectiveFromYear: z.number().min(2000),
+    joiningDate: z
+        .string()
+        .refine((val) => !val || /^\d{4}-\d{2}-\d{2}$/.test(val), { message: "Use YYYY-MM-DD format" })
+        .optional()
+        .or(z.literal("")),
     changeReason: z.string().optional(),
 })
 
@@ -136,6 +141,7 @@ export function SalarySetupManagement() {
             esiFixedAmount: "",
             effectiveFromMonth: new Date().getMonth() + 1,
             effectiveFromYear: new Date().getFullYear(),
+            joiningDate: "",
             changeReason: "",
         },
     })
@@ -158,7 +164,7 @@ export function SalarySetupManagement() {
         onError: (err) => toast.error(err.message || "Failed to update statutory settings"),
     })
 
-    const { control, handleSubmit, reset, watch, setValue, formState: { errors } } = form
+    const { control, handleSubmit, reset, watch, setValue, formState: { errors, dirtyFields } } = form
     const formProfileId = watch("profileId")
     const watchedValues = watch()
     const liveStatutory = useMemo(() => calculateStatutoryDeductions({
@@ -279,6 +285,7 @@ export function SalarySetupManagement() {
             esiFixedAmount: "",
             effectiveFromMonth: new Date().getMonth() + 1,
             effectiveFromYear: new Date().getFullYear(),
+            joiningDate: "",
             changeReason: "",
         })
     }, [reset])
@@ -318,8 +325,9 @@ export function SalarySetupManagement() {
             esiEmployerRate: setup?.esi_employer_rate ? String(setup.esi_employer_rate) : "3.25",
             esiLimitEnabled: setup?.esi_limit_enabled !== false,
             esiFixedAmount: setup?.esi_fixed_amount && Number(setup.esi_fixed_amount) > 0 ? String(setup.esi_fixed_amount) : "",
-            effectiveFromMonth: setup?.effective_from_month || new Date().getMonth() + 1,
-            effectiveFromYear: setup?.effective_from_year || new Date().getFullYear(),
+            effectiveFromMonth: setup?.effective_from_month || (employee.joining_date ? Number(String(employee.joining_date).slice(5, 7)) : new Date().getMonth() + 1),
+            effectiveFromYear: setup?.effective_from_year || (employee.joining_date ? Number(String(employee.joining_date).slice(0, 4)) : new Date().getFullYear()),
+            joiningDate: employee.joining_date ? String(employee.joining_date).slice(0, 10) : "",
             changeReason: setup?.change_reason || (setup ? "Salary Revision" : "Initial Setup"),
         })
         setSheetOpen(true)
@@ -573,8 +581,13 @@ export function SalarySetupManagement() {
                                             </div>
                                             <div className="min-w-0">
                                                 <p className="font-semibold truncate leading-tight">{employee.full_name || employee.email}</p>
-                                                <div className="flex items-center gap-1.5 mt-0.5">
+                                                <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
                                                     <span className="text-xs text-muted-foreground truncate">{employee.email}</span>
+                                                    {(employee as any).joining_date && (
+                                                        <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200/70 dark:bg-blue-950/40 dark:text-blue-300 dark:border-blue-800/60">
+                                                            Joined {new Date(`${String((employee as any).joining_date).slice(0, 10)}T00:00:00`).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}
+                                                        </span>
+                                                    )}
                                                 </div>
                                             </div>
                                         </div>
@@ -766,7 +779,23 @@ export function SalarySetupManagement() {
                                                                     </div>
                                                                     <Select
                                                                         value={field.value}
-                                                                        onValueChange={field.onChange}
+                                                                        onValueChange={(val) => {
+                                                                            field.onChange(val)
+                                                                            const emp = salarySetups?.find(e => e.id === val) as any
+                                                                            if (emp?.joining_date) {
+                                                                                const jd = String(emp.joining_date).slice(0, 10)
+                                                                                setValue('joiningDate', jd)
+                                                                                if (!emp.salary_setup && !dirtyFields.effectiveFromMonth && !dirtyFields.effectiveFromYear) {
+                                                                                    const [yy, mm] = jd.split('-').map(Number)
+                                                                                    if (yy && mm) {
+                                                                                        setValue('effectiveFromMonth', mm)
+                                                                                        setValue('effectiveFromYear', yy)
+                                                                                    }
+                                                                                }
+                                                                            } else {
+                                                                                setValue('joiningDate', "")
+                                                                            }
+                                                                        }}
                                                                         disabled={!!editingId}
                                                                     >
                                                                         <SelectTrigger
@@ -831,6 +860,43 @@ export function SalarySetupManagement() {
                                                                 </motion.div>
                                                             )}
                                                         </AnimatePresence>
+
+                                                        <Controller
+                                                            name="joiningDate"
+                                                            control={control}
+                                                            render={({ field, fieldState }) => (
+                                                                <Field data-invalid={fieldState.invalid} className="mt-2">
+                                                                    <div className="flex items-center gap-2 mb-1.5">
+                                                                        <FieldLabel htmlFor="salary-joining-date" className="text-xs font-bold uppercase tracking-widest text-blue-900/60 m-0">
+                                                                            Joining Date (Optional)
+                                                                        </FieldLabel>
+                                                                    </div>
+                                                                    <Input
+                                                                        id="salary-joining-date"
+                                                                        type="date"
+                                                                        value={field.value || ""}
+                                                                        onChange={(e) => {
+                                                                            const jd = e.target.value
+                                                                            field.onChange(jd)
+                                                                            if (jd && /^\d{4}-\d{2}-\d{2}$/.test(jd) && !(selectedEmployee as any)?.salary_setup && !dirtyFields.effectiveFromMonth && !dirtyFields.effectiveFromYear) {
+                                                                                const [yy, mm] = jd.split('-').map(Number)
+                                                                                if (yy && mm) {
+                                                                                    setValue('effectiveFromMonth', mm)
+                                                                                    setValue('effectiveFromYear', yy)
+                                                                                }
+                                                                            }
+                                                                        }}
+                                                                        className="h-11 border-2 focus-visible:ring-0 focus-visible:border-blue-500"
+                                                                    />
+                                                                    <p className="text-[11px] text-muted-foreground mt-1">
+                                                                        Days before joining (including holidays &amp; weekly offs) are excluded from salary calculation.
+                                                                    </p>
+                                                                    {fieldState.invalid && fieldState.error && (
+                                                                        <FieldError errors={[fieldState.error]} className="mt-1" />
+                                                                    )}
+                                                                </Field>
+                                                            )}
+                                                        />
                                                     </div>
                                                 </AccordionContent>
                                             </AccordionItem>

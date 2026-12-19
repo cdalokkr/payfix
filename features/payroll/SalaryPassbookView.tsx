@@ -21,8 +21,14 @@ import {
     Receipt,
     Wallet,
     IndianRupee,
-    CreditCard
+    CreditCard,
+    ChevronDown,
+    ChevronUp,
+    ArrowDownLeft,
+    ArrowUpRight,
+    ListFilter
 } from "lucide-react"
+import { addTenantPdfHeader } from "@/lib/report-utils"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { 
@@ -41,20 +47,43 @@ interface SalaryPassbookViewProps {
 
 const formatCurrency = (amt?: number | string | null): string => {
     const val = Number(amt) || 0
+    const hasFraction = Math.abs(val % 1) > 0.004
     return new Intl.NumberFormat('en-IN', {
         style: 'currency',
         currency: 'INR',
+        minimumFractionDigits: hasFraction ? 2 : 0,
         maximumFractionDigits: 2,
     }).format(val)
+}
+
+const formatPassbookDate = (dateStr?: string | null) => {
+    if (!dateStr) return '—'
+    const d = new Date(`${dateStr.slice(0, 10)}T00:00:00`)
+    if (isNaN(d.getTime())) return dateStr
+    return d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
 }
 
 export function SalaryPassbookView({ basePath = "/admin/payroll", initialProfileId = null }: SalaryPassbookViewProps) {
     const [selectedProfileId, setSelectedProfileId] = useState<string | null>(initialProfileId)
     const [selectedYear, setSelectedYear] = useState<number | null>(null)
     const [statusFilter, setStatusFilter] = useState<string>("all")
+    const [individualViewMode, setIndividualViewMode] = useState<"passbook" | "monthly">("passbook")
+    const [passbookTypeFilter, setPassbookTypeFilter] = useState<"all" | "salary" | "advance" | "payment">("all")
+    const [isExportingPdf, setIsExportingPdf] = useState(false)
     const printRef = useRef<HTMLDivElement>(null)
 
-    // Query salary book data
+    // Active tenant branding (multi-tenant safe — zero hardcoded brand names)
+    const { data: tenantInfo } = trpc.profile.getTenantInfo.useQuery(undefined, {
+        staleTime: 5 * 60 * 1000,
+        refetchOnWindowFocus: false,
+    })
+    const { data: orgData } = trpc.organization.getBranding.useQuery(undefined, {
+        staleTime: 5 * 60 * 1000,
+        refetchOnWindowFocus: false,
+    })
+    const tenantBrandName = tenantInfo?.brandName || orgData?.branding?.appName || orgData?.companyName || "Organization"
+
+    // Query salary book data (Master Ledger + Monthly Summary)
     const { data: salaryBookData, isLoading, refetch, isFetching } = trpc.salary.getSalaryBook.useQuery({
         profileId: selectedProfileId || undefined,
         year: selectedYear || undefined,
@@ -63,6 +92,45 @@ export function SalaryPassbookView({ basePath = "/admin/payroll", initialProfile
         staleTime: 10000,
         refetchOnWindowFocus: false,
     })
+
+    // Query chronological bank-style passbook for selected employee
+    const {
+        data: chronologicalData,
+        isLoading: isChronoLoading,
+        isFetching: isChronoFetching,
+        refetch: refetchChrono,
+    } = trpc.salary.getEmployeePassbookLedger.useQuery(
+        {
+            profileId: selectedProfileId || "",
+            ...(selectedYear ? { fromMonth: 1, fromYear: selectedYear, toMonth: 12, toYear: selectedYear } : {}),
+        },
+        {
+            enabled: Boolean(selectedProfileId && individualViewMode === "passbook"),
+            staleTime: 10000,
+            refetchOnWindowFocus: false,
+        }
+    )
+
+    const filteredChronoEntries = useMemo(() => {
+        const list = chronologicalData?.entries || []
+        if (passbookTypeFilter === "all") return list
+        return list.filter(e => e.type === passbookTypeFilter)
+    }, [chronologicalData?.entries, passbookTypeFilter])
+
+    const chronoSummary = chronologicalData?.summary || {
+        openingBalance: 0,
+        closingBalance: 0,
+        totalGrossEarning: 0,
+        totalDeductions: 0,
+        totalNetEarning: 0,
+        totalTakeHome: 0,
+        totalAdvancesTaken: 0,
+        totalAdvanceRecovered: 0,
+        totalCarryForwardGenerated: 0,
+        totalPaid: 0,
+        pendingAdvanceBalance: 0,
+        lifetimeBalance: 0,
+    }
 
     // Fetch all employees for dropdown selector
     const { data: allEmployeesData } = trpc.salary.getEmployeesByRole.useQuery({
@@ -130,13 +198,82 @@ export function SalaryPassbookView({ basePath = "/admin/payroll", initialProfile
         window.print()
     }
 
+    // Export Chronological Passbook PDF (matches Web & PWA columns exactly)
+    const handleExportChronoPdf = async () => {
+        if (!selectedProfileId || !chronologicalData) return
+        setIsExportingPdf(true)
+        try {
+            const [{ default: jsPDF }, { default: autoTable }] = await Promise.all([
+                import('jspdf'),
+                import('jspdf-autotable'),
+            ])
+            const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' })
+            const empName = chronologicalData.employee.full_name || chronologicalData.employee.email || 'Employee'
+            const periodLabel = selectedYear ? `Year ${selectedYear}` : 'All Periods'
+            const startY = await addTenantPdfHeader(doc, orgData?.branding, {
+                title: `${tenantBrandName} Employee Salary Passbook`,
+                subtitle: `${empName} · ${periodLabel}`,
+            })
+
+            const tableRows = filteredChronoEntries.map((e) => {
+                const totalDed = e.type === 'salary' ? Number((e.deduction + e.advanceRecovered).toFixed(2)) : 0
+                return [
+                    formatPassbookDate(e.date),
+                    `${e.title}\n${e.particulars || ''}`,
+                    e.type === 'salary' ? formatCurrency(e.grossEarning) : '—',
+                    e.type === 'salary' && totalDed > 0 ? `-${formatCurrency(totalDed)}` : '—',
+                    e.type === 'salary' ? formatCurrency(e.takeHome) : '—',
+                    e.type === 'salary' && e.carryForwardGenerated > 0 ? formatCurrency(e.carryForwardGenerated) : '—',
+                    e.type === 'advance' ? `-${formatCurrency(e.advanceTaken)}` : e.type === 'payment' ? `-${formatCurrency(e.paidAmount)}` : '—',
+                    formatCurrency(e.runningBalance),
+                ]
+            })
+
+            const combinedDedTotal = Number((chronoSummary.totalDeductions + chronoSummary.totalAdvanceRecovered).toFixed(2))
+            tableRows.push([
+                'TOTAL',
+                'Period Summary',
+                formatCurrency(chronoSummary.totalGrossEarning),
+                combinedDedTotal > 0 ? `-${formatCurrency(combinedDedTotal)}` : '—',
+                formatCurrency(chronoSummary.totalTakeHome),
+                chronoSummary.totalCarryForwardGenerated > 0 ? formatCurrency(chronoSummary.totalCarryForwardGenerated) : '—',
+                `-${formatCurrency(chronoSummary.totalAdvancesTaken + chronoSummary.totalPaid)}`,
+                formatCurrency(chronoSummary.closingBalance),
+            ])
+
+            autoTable(doc, {
+                startY,
+                head: [['Date', 'Type & Particulars', 'Gross Earning', 'Deduction (incl. Adv)', 'Net Salary', 'CF Value', 'Adv / Paid (Dr -)', 'Balance']],
+                body: tableRows,
+                theme: 'grid',
+                headStyles: { fillColor: [30, 41, 59], textColor: [255, 255, 255], fontSize: 8 },
+                styles: { fontSize: 7.5, cellPadding: 2.2 },
+                columnStyles: {
+                    2: { halign: 'right' },
+                    3: { halign: 'right' },
+                    4: { halign: 'right', fontStyle: 'bold' },
+                    5: { halign: 'right' },
+                    6: { halign: 'right' },
+                    7: { halign: 'right', fontStyle: 'bold' },
+                },
+            })
+
+            doc.save(`${empName.replace(/[^a-zA-Z0-9_-]/g, '_')}_Salary_Passbook.pdf`)
+            toast.success('Salary Passbook PDF downloaded!')
+        } catch (err: any) {
+            toast.error(err?.message || 'Failed to generate PDF')
+        } finally {
+            setIsExportingPdf(false)
+        }
+    }
+
     // Export to Excel using exceljs
     const handleExportExcel = async (targetProfileId?: string) => {
         try {
             toast.loading("Generating Passbook Excel...")
             const ExcelJS = (await import('exceljs')).default
             const workbook = new ExcelJS.Workbook()
-            workbook.creator = 'NIYAMO'
+            workbook.creator = tenantBrandName
             workbook.created = new Date()
 
             const activeProfileId = targetProfileId || selectedProfileId
@@ -421,8 +558,20 @@ export function SalaryPassbookView({ basePath = "/admin/payroll", initialProfile
                         </Select>
                     </div>
 
-                    {/* Right: Action Buttons (Excel, Print, Refresh) */}
+                    {/* Right: Action Buttons (PDF, Excel, Print, Refresh) */}
                     <div className="flex items-center gap-2 justify-end">
+                        {selectedProfileId && individualViewMode === "passbook" && (
+                            <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={handleExportChronoPdf}
+                                disabled={isExportingPdf || !chronologicalData}
+                                className="h-9 gap-1.5 rounded-xl text-xs font-semibold border-slate-200 dark:border-zinc-800 bg-background"
+                            >
+                                <Download className="h-3.5 w-3.5 text-orange-600" />
+                                PDF
+                            </Button>
+                        )}
                         <Button
                             variant="outline"
                             size="sm"
@@ -446,11 +595,11 @@ export function SalaryPassbookView({ basePath = "/admin/payroll", initialProfile
                         <Button
                             variant="outline"
                             size="sm"
-                            onClick={() => refetch()}
+                            onClick={() => { refetch(); if (selectedProfileId) refetchChrono() }}
                             className="h-9 w-9 p-0 rounded-xl border-slate-200 dark:border-zinc-800 bg-background"
                             title="Refresh"
                         >
-                            <RefreshCw className={`h-4 w-4 ${isFetching ? 'animate-spin' : ''}`} />
+                            <RefreshCw className={`h-4 w-4 ${(isFetching || isChronoFetching) ? 'animate-spin' : ''}`} />
                         </Button>
                     </div>
                 </div>
@@ -460,8 +609,8 @@ export function SalaryPassbookView({ basePath = "/admin/payroll", initialProfile
             <div className="hidden print:block mb-4 border-b pb-4">
                 <div className="flex items-center justify-between">
                     <div>
-                        <h1 className="text-xl font-bold">NIYAMO Employee Salary Passbook</h1>
-                        <p className="text-xs text-muted-foreground">Certified Salary & Payment Statement</p>
+                        <h1 className="text-xl font-bold">{tenantBrandName} Employee Salary Passbook</h1>
+                        <p className="text-xs text-muted-foreground">Certified Salary &amp; Payment Statement</p>
                     </div>
                     <div className="text-right text-xs">
                         <p>Date: {new Date().toLocaleDateString('en-GB')}</p>
@@ -529,6 +678,214 @@ export function SalaryPassbookView({ basePath = "/admin/payroll", initialProfile
                         <p className="text-sm font-medium">Loading passbook entries...</p>
                     </div>
                 ) : selectedProfileId ? (
+                    <div className="space-y-0">
+                        {/* View Toggle: Chronological Passbook vs Monthly Summary */}
+                        <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-b border-slate-200 dark:border-zinc-800 bg-slate-50/70 dark:bg-zinc-900/50 print:hidden">
+                            <div className="inline-flex rounded-xl bg-muted p-1">
+                                <button
+                                    type="button"
+                                    onClick={() => setIndividualViewMode("passbook")}
+                                    className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all ${
+                                        individualViewMode === "passbook"
+                                            ? "bg-background shadow-xs text-primary"
+                                            : "text-muted-foreground hover:text-foreground"
+                                    }`}
+                                >
+                                    Chronological Passbook
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setIndividualViewMode("monthly")}
+                                    className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all ${
+                                        individualViewMode === "monthly"
+                                            ? "bg-background shadow-xs text-primary"
+                                            : "text-muted-foreground hover:text-foreground"
+                                    }`}
+                                >
+                                    Monthly Summary
+                                </button>
+                            </div>
+
+                            {individualViewMode === "passbook" && (
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                    {(["all", "salary", "advance", "payment"] as const).map((t) => (
+                                        <button
+                                            key={t}
+                                            type="button"
+                                            onClick={() => setPassbookTypeFilter(t)}
+                                            className={`px-2.5 py-1 text-[11px] font-semibold rounded-lg border transition-colors capitalize ${
+                                                passbookTypeFilter === t
+                                                    ? "bg-primary text-primary-foreground border-primary"
+                                                    : "bg-background text-muted-foreground border-border hover:text-foreground"
+                                            }`}
+                                        >
+                                            {t === "all" ? "All Transactions" : t === "salary" ? "Salaries" : t === "advance" ? "Advances" : "Payments"}
+                                        </button>
+                                    ))}
+                                </div>
+                            )}
+                        </div>
+
+                        {individualViewMode === "passbook" ? (
+                            isChronoLoading ? (
+                                <div className="p-12 text-center text-muted-foreground flex flex-col items-center justify-center gap-2">
+                                    <RefreshCw className="h-6 w-6 animate-spin text-primary" />
+                                    <p className="text-sm font-medium">Loading chronological passbook...</p>
+                                </div>
+                            ) : (
+                                <div>
+                                    {/* Chronological Summary KPI Strip */}
+                                    <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 p-4 border-b border-slate-100 dark:border-zinc-800/70 bg-background">
+                                        <div className="rounded-xl border border-amber-200/70 dark:border-amber-900/40 bg-amber-50/40 dark:bg-amber-950/15 p-3">
+                                            <span className="text-[10px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-400 block">Amount Due (Payable)</span>
+                                            <span className="text-lg font-black tabular-nums text-amber-700 dark:text-amber-400">{formatCurrency(chronoSummary.closingBalance)}</span>
+                                        </div>
+                                        <div className="rounded-xl border border-emerald-200/70 dark:border-emerald-900/40 bg-emerald-50/40 dark:bg-emerald-950/15 p-3">
+                                            <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400 block">Total Net Earning</span>
+                                            <span className="text-lg font-black tabular-nums text-emerald-700 dark:text-emerald-400">{formatCurrency(chronoSummary.totalNetEarning)}</span>
+                                        </div>
+                                        <div className="rounded-xl border border-blue-200/70 dark:border-blue-900/40 bg-blue-50/40 dark:bg-blue-950/15 p-3">
+                                            <span className="text-[10px] font-bold uppercase tracking-wider text-blue-700 dark:text-blue-400 block">Total Paid</span>
+                                            <span className="text-lg font-black tabular-nums text-blue-700 dark:text-blue-400">{formatCurrency(chronoSummary.totalPaid)}</span>
+                                        </div>
+                                        <div className="rounded-xl border border-violet-200/70 dark:border-violet-900/40 bg-violet-50/40 dark:bg-violet-950/15 p-3">
+                                            <span className="text-[10px] font-bold uppercase tracking-wider text-violet-700 dark:text-violet-400 block">Advances Taken</span>
+                                            <span className="text-lg font-black tabular-nums text-violet-700 dark:text-violet-400">{formatCurrency(chronoSummary.totalAdvancesTaken)}</span>
+                                        </div>
+                                    </div>
+                                    <div className="flex flex-wrap items-center gap-x-5 gap-y-1 px-4 py-2 text-[11px] border-b border-slate-100 dark:border-zinc-800/70 bg-slate-50/40 dark:bg-zinc-900/30">
+                                        <span>Gross Earning: <strong className="tabular-nums">{formatCurrency(chronoSummary.totalGrossEarning)}</strong></span>
+                                        <span>Ded (incl. PF/ESI): <strong className="tabular-nums text-rose-600">{formatCurrency(chronoSummary.totalDeductions)}</strong></span>
+                                        <span>Adv. Recovered: <strong className="tabular-nums text-amber-600">{formatCurrency(chronoSummary.totalAdvanceRecovered)}</strong></span>
+                                        <span>Pending Adv. / CF: <strong className="tabular-nums text-emerald-600">{formatCurrency(chronoSummary.pendingAdvanceBalance)}</strong></span>
+                                    </div>
+
+                                    <div className="overflow-x-auto">
+                                        <table className="w-full text-left text-xs border-collapse">
+                                            <thead>
+                                                <tr className="bg-slate-50 dark:bg-zinc-900/80 border-b border-slate-200 dark:border-zinc-800 text-muted-foreground font-semibold">
+                                                    <th className="py-3 px-3.5 whitespace-nowrap">Date</th>
+                                                    <th className="py-3 px-3 min-w-[210px]">Type &amp; Particulars</th>
+                                                    <th className="py-3 px-3 text-right whitespace-nowrap">Gross Earning</th>
+                                                    <th className="py-3 px-3 text-right whitespace-nowrap">Deduction</th>
+                                                    <th className="py-3 px-3 text-right whitespace-nowrap font-bold text-foreground">Net Salary</th>
+                                                    <th className="py-3 px-3 text-right whitespace-nowrap">CF Value</th>
+                                                    <th className="py-3 px-3 text-right whitespace-nowrap">Adv / Paid (Dr −)</th>
+                                                    <th className="py-3 px-3.5 text-right whitespace-nowrap">Balance</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody className="divide-y divide-slate-100 dark:divide-zinc-800/60 font-medium text-foreground">
+                                                {filteredChronoEntries.length === 0 ? (
+                                                    <tr>
+                                                        <td colSpan={8} className="py-12 text-center text-muted-foreground">
+                                                            No passbook transactions found for the selected filter.
+                                                        </td>
+                                                    </tr>
+                                                ) : (
+                                                    filteredChronoEntries.map((entry) => {
+                                                        const isSalary = entry.type === 'salary'
+                                                        const isAdvance = entry.type === 'advance'
+                                                        const totalSalaryDed = isSalary ? Number((entry.deduction + entry.advanceRecovered).toFixed(2)) : 0
+                                                        return (
+                                                            <tr key={entry.id} className="hover:bg-slate-50/70 dark:hover:bg-zinc-900/40 transition-colors">
+                                                                <td className="py-3 px-3.5 whitespace-nowrap align-top">
+                                                                    <div className="font-semibold text-foreground">{formatPassbookDate(entry.date)}</div>
+                                                                    {entry.secondaryDate && (
+                                                                        <div className="text-[10px] text-muted-foreground mt-0.5">Gen: {formatPassbookDate(entry.secondaryDate)}</div>
+                                                                    )}
+                                                                </td>
+                                                                <td className="py-3 px-3 align-top">
+                                                                    <div className="flex items-center gap-1.5 flex-wrap">
+                                                                        <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-bold ${
+                                                                            isSalary
+                                                                                ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-400'
+                                                                                : isAdvance
+                                                                                ? 'bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-400'
+                                                                                : 'bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-400'
+                                                                        }`}>
+                                                                            {isSalary ? <ArrowDownLeft className="h-2.5 w-2.5" /> : <ArrowUpRight className="h-2.5 w-2.5" />}
+                                                                            {isSalary ? 'Salary' : isAdvance ? 'Advance' : 'Paid'}
+                                                                        </span>
+                                                                        <span className="font-bold text-foreground">{entry.title}</span>
+                                                                        <Badge variant="outline" className="text-[9.5px] px-1.5 py-0 font-semibold">
+                                                                            {entry.statusLabel}
+                                                                        </Badge>
+                                                                    </div>
+                                                                    {entry.particulars && (
+                                                                        <p className="text-[11px] text-muted-foreground mt-1">{entry.particulars}</p>
+                                                                    )}
+                                                                </td>
+                                                                <td className="py-3 px-3 text-right tabular-nums whitespace-nowrap align-top">
+                                                                    {isSalary ? formatCurrency(entry.grossEarning) : <span className="text-muted-foreground/40">—</span>}
+                                                                </td>
+                                                                <td className="py-3 px-3 text-right tabular-nums whitespace-nowrap align-top text-rose-600">
+                                                                    {isSalary && totalSalaryDed > 0 ? (
+                                                                        <div>
+                                                                            <div>{formatCurrency(totalSalaryDed)}</div>
+                                                                            {entry.advanceRecovered > 0 && (
+                                                                                <div className="text-[10px] text-amber-600 font-normal">
+                                                                                    Adv: {formatCurrency(entry.advanceRecovered)}
+                                                                                </div>
+                                                                            )}
+                                                                        </div>
+                                                                    ) : (
+                                                                        <span className="text-muted-foreground/40">—</span>
+                                                                    )}
+                                                                </td>
+                                                                <td className="py-3 px-3 text-right tabular-nums whitespace-nowrap align-top font-bold text-emerald-700 dark:text-emerald-400">
+                                                                    {isSalary ? formatCurrency(entry.takeHome) : <span className="text-muted-foreground/40 font-normal">—</span>}
+                                                                </td>
+                                                                <td className="py-3 px-3 text-right tabular-nums whitespace-nowrap align-top text-rose-600">
+                                                                    {isSalary && entry.carryForwardGenerated > 0 ? formatCurrency(entry.carryForwardGenerated) : <span className="text-muted-foreground/40">—</span>}
+                                                                </td>
+                                                                <td className="py-3 px-3 text-right tabular-nums whitespace-nowrap align-top font-semibold">
+                                                                    {isAdvance ? (
+                                                                        <span className="text-rose-600">-{formatCurrency(entry.advanceTaken)}</span>
+                                                                    ) : entry.type === 'payment' ? (
+                                                                        <span className="text-blue-600">-{formatCurrency(entry.paidAmount)}</span>
+                                                                    ) : (
+                                                                        <span className="text-muted-foreground/40 font-normal">—</span>
+                                                                    )}
+                                                                </td>
+                                                                <td className="py-3 px-3.5 text-right tabular-nums whitespace-nowrap align-top">
+                                                                    <div className={`font-bold ${entry.runningBalance >= 0 ? 'text-amber-700 dark:text-amber-400' : 'text-rose-600'}`}>
+                                                                        {formatCurrency(entry.runningBalance)}
+                                                                    </div>
+                                                                    <div className="text-[9.5px] uppercase tracking-wider text-muted-foreground">
+                                                                        {entry.runningBalance >= 0 ? 'DUE (PAYABLE)' : 'ADV. BAL'}
+                                                                    </div>
+                                                                </td>
+                                                            </tr>
+                                                        )
+                                                    })
+                                                )}
+                                            </tbody>
+                                            {filteredChronoEntries.length > 0 && (
+                                                <tfoot>
+                                                    <tr className="bg-slate-50 dark:bg-zinc-900/80 border-t-2 border-slate-200 dark:border-zinc-700 font-bold text-xs">
+                                                        <td className="py-3 px-3.5" colSpan={2}>Period Totals</td>
+                                                        <td className="py-3 px-3 text-right tabular-nums">{formatCurrency(chronoSummary.totalGrossEarning)}</td>
+                                                        <td className="py-3 px-3 text-right tabular-nums text-rose-600">
+                                                            {formatCurrency(chronoSummary.totalDeductions + chronoSummary.totalAdvanceRecovered)}
+                                                        </td>
+                                                        <td className="py-3 px-3 text-right tabular-nums text-emerald-700 dark:text-emerald-400">{formatCurrency(chronoSummary.totalTakeHome)}</td>
+                                                        <td className="py-3 px-3 text-right tabular-nums text-rose-600">
+                                                            {chronoSummary.totalCarryForwardGenerated > 0 ? formatCurrency(chronoSummary.totalCarryForwardGenerated) : '—'}
+                                                        </td>
+                                                        <td className="py-3 px-3 text-right tabular-nums text-blue-600">
+                                                            -{formatCurrency(chronoSummary.totalAdvancesTaken + chronoSummary.totalPaid)}
+                                                        </td>
+                                                        <td className="py-3 px-3.5 text-right tabular-nums text-amber-700 dark:text-amber-400">
+                                                            {formatCurrency(chronoSummary.closingBalance)}
+                                                        </td>
+                                                    </tr>
+                                                </tfoot>
+                                            )}
+                                        </table>
+                                    </div>
+                                </div>
+                            )
+                        ) : (
                     /* VIEW 1: Individual Employee Monthly Passbook */
                     <div className="overflow-x-auto">
                         <table className="w-full text-left text-xs border-collapse">
@@ -621,6 +978,8 @@ export function SalaryPassbookView({ basePath = "/admin/payroll", initialProfile
                                 )}
                             </tbody>
                         </table>
+                    </div>
+                        )}
                     </div>
                 ) : (
                     /* VIEW 2: Master All Employees Passbook Ledger */

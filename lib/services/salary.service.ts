@@ -11,7 +11,7 @@ import {
     officeClosures,
     salaryPayments
 } from '@/lib/db/schema'
-import { eq, and, gte, lte, desc, sql, inArray, or, ne, gt, isNotNull } from 'drizzle-orm'
+import { eq, and, gte, lte, desc, asc, sql, inArray, or, ne, gt, isNotNull } from 'drizzle-orm'
 import { TRPCError } from '@trpc/server'
 import { SmartCache } from '@/lib/cache/smart-cache'
 import { calculateAttendanceExtraHours } from '@/lib/utils/attendance-extra-hours'
@@ -194,7 +194,9 @@ export class SalaryService {
         esiFixedAmount = '0',
         effectiveFromMonth,
         effectiveFromYear,
+        joiningDate,
         changeReason,
+        tenantId,
         createdBy,
     }: {
         profileId: string
@@ -222,9 +224,36 @@ export class SalaryService {
         esiFixedAmount?: string | number
         effectiveFromMonth: number
         effectiveFromYear: number
+        joiningDate?: string | null
         changeReason?: string
+        tenantId?: string
         createdBy: string
     }) {
+        // Verify profile belongs to active tenant when tenantId is provided
+        if (tenantId) {
+            const targetProfile = await db.query.profiles.findFirst({
+                where: and(
+                    eq(profiles.id, profileId),
+                    eq(profiles.tenant_id, tenantId)
+                ),
+                columns: { id: true }
+            })
+            if (!targetProfile) {
+                throw new TRPCError({ code: 'NOT_FOUND', message: 'Employee not found in this workspace' })
+            }
+        }
+
+        if (joiningDate !== undefined) {
+            await db.update(profiles).set({
+                joining_date: joiningDate && joiningDate.trim() ? joiningDate.trim() : null,
+                updated_at: new Date(),
+            }).where(
+                tenantId
+                    ? and(eq(profiles.id, profileId), eq(profiles.tenant_id, tenantId))
+                    : eq(profiles.id, profileId)
+            )
+        }
+
         // Deactivate current active record and set its effective_to
         const currentActive = await db.query.employeeSalarySetup.findFirst({
             where: and(
@@ -286,9 +315,11 @@ export class SalaryService {
     }
 
     /** Get all employees with their active salary setup */
-    static async getSalarySetups() {
+    static async getSalarySetups(tenantId?: string) {
         const allProfiles = await db.query.profiles.findMany({
-            where: eq(profiles.status, 'active'),
+            where: tenantId
+                ? and(eq(profiles.tenant_id, tenantId), eq(profiles.status, 'active'))
+                : eq(profiles.status, 'active'),
             columns: {
                 id: true,
                 full_name: true,
@@ -296,6 +327,7 @@ export class SalaryService {
                 avatar_url: true,
                 role: true,
                 mobile_no: true,
+                joining_date: true,
             },
             with: {
                 designation: {
@@ -533,6 +565,277 @@ export class SalaryService {
         return { success: true }
     }
 
+    /**
+     * Pure payslip amount calculator combining:
+     * - working-day proration for mid-month joiners (zero fake pre-joining deduction)
+     * - flat monthly bonuses (waived only when entire month is pre-joining)
+     * - extra days & extra shift equivalent days (full month daily rate)
+     * - absent, half-day & split-LOP leave deductions
+     * - PF & ESI statutory deductions on prorated earned wages (waived when entire month is pre-joining)
+     * - advance & carry-forward recovery
+     */
+    static calculatePayslipAmounts({
+        salarySetup,
+        totalWorkingDays,
+        absentDays,
+        halfDays,
+        extraDays,
+        extraShiftFull = 0,
+        extraShiftHalf = 0,
+        extraShiftEquivalentDays = 0,
+        lopHalfDays = 0,
+        preJoiningDays = 0,
+        joiningDate = null,
+        multiplier = 1,
+        bonusAmount = 0,
+        bonusTitle = 'Monthly Bonus',
+        bonusType = 'festival_bonus',
+        companyPfEnabled = false,
+        companyEsiEnabled = false,
+        advances = [],
+    }: {
+        salarySetup: {
+            basic_salary: string | number | null
+            hra: string | number | null
+            da: string | number | null
+            ta: string | number | null
+            special_allowance: string | number | null
+            incentive: string | number | null
+            other_deductions: string | number | null
+            pf_enabled?: boolean | null
+            pf_uan?: string | null
+            pf_mode?: string | null
+            pf_employee_rate?: string | number | null
+            pf_employer_rate?: string | number | null
+            pf_ceiling_enabled?: boolean | null
+            pf_fixed_amount?: string | number | null
+            esi_enabled?: boolean | null
+            esi_number?: string | null
+            esi_mode?: string | null
+            esi_employee_rate?: string | number | null
+            esi_employer_rate?: string | number | null
+            esi_limit_enabled?: boolean | null
+            esi_fixed_amount?: string | number | null
+        }
+        totalWorkingDays: number
+        absentDays: number
+        halfDays: number
+        extraDays: number
+        extraShiftFull?: number
+        extraShiftHalf?: number
+        extraShiftEquivalentDays?: number
+        lopHalfDays?: number
+        preJoiningDays?: number
+        joiningDate?: string | null
+        multiplier?: number
+        bonusAmount?: number
+        bonusTitle?: string
+        bonusType?: string
+        companyPfEnabled?: boolean
+        companyEsiEnabled?: boolean
+        advances: Array<{ amount: string | number | null; particulars: string | null }>
+    }) {
+        const basic = Number(salarySetup.basic_salary) || 0
+        const hra = Number(salarySetup.hra) || 0
+        const da = Number(salarySetup.da) || 0
+        const ta = Number(salarySetup.ta) || 0
+        const special = Number(salarySetup.special_allowance) || 0
+        const incentiveAmt = Number(salarySetup.incentive) || 0
+        const otherDeductions = Number(salarySetup.other_deductions) || 0
+
+        const monthlyGross = basic + hra + da + ta + special + incentiveAmt
+        const totalWorkingDaysVal = totalWorkingDays || 1
+        const absentDaysVal = absentDays || 0
+        const halfDaysVal = halfDays || 0
+        const extraDaysVal = extraDays || 0
+        const extraShiftEquivVal = Number(extraShiftEquivalentDays) || 0
+        const preJoiningDaysVal = Math.max(0, Math.min(preJoiningDays || 0, totalWorkingDaysVal))
+        const eligibleWorkingDays = Math.max(0, totalWorkingDaysVal - preJoiningDaysVal)
+        const isEntireMonthPreJoining = eligibleWorkingDays === 0 && extraDaysVal === 0 && extraShiftEquivVal === 0
+
+        // Per-day rate is always based on full month calendar days
+        const perDayRate = monthlyGross / totalWorkingDaysVal
+        const workingRatio = eligibleWorkingDays / totalWorkingDaysVal
+
+        let earnedBasic = preJoiningDaysVal > 0 ? Number((basic * workingRatio).toFixed(2)) : basic
+        const earnedHra = preJoiningDaysVal > 0 ? Number((hra * workingRatio).toFixed(2)) : hra
+        const earnedDa = preJoiningDaysVal > 0 ? Number((da * workingRatio).toFixed(2)) : da
+        const earnedTa = preJoiningDaysVal > 0 ? Number((ta * workingRatio).toFixed(2)) : ta
+        const earnedSpecial = preJoiningDaysVal > 0 ? Number((special * workingRatio).toFixed(2)) : special
+        const earnedIncentive = preJoiningDaysVal > 0 ? Number((incentiveAmt * workingRatio).toFixed(2)) : incentiveAmt
+        const proratedBaseGross = preJoiningDaysVal > 0
+            ? Number((monthlyGross * workingRatio).toFixed(2))
+            : monthlyGross
+
+        if (preJoiningDaysVal > 0) {
+            const componentSum = Number((earnedBasic + earnedHra + earnedDa + earnedTa + earnedSpecial + earnedIncentive).toFixed(2))
+            const roundingDiff = Number((proratedBaseGross - componentSum).toFixed(2))
+            if (roundingDiff !== 0) {
+                earnedBasic = Number((earnedBasic + roundingDiff).toFixed(2))
+            }
+        }
+
+        const effectiveBonus = isEntireMonthPreJoining ? 0 : (Number(bonusAmount) || 0)
+        const grossSalary = Number((proratedBaseGross + effectiveBonus).toFixed(2))
+        const extraDayPayment = extraDaysVal * perDayRate
+        const extraShiftPayment = extraShiftEquivVal * perDayRate
+        const absentDeductionVal = absentDaysVal * multiplier * perDayRate
+        const halfDayDeductionVal = halfDaysVal * 0.5 * perDayRate
+        const lopHalfDaysVal = Number(lopHalfDays) || 0
+        const leaveDeductionVal = lopHalfDaysVal * 0.5 * perDayRate
+        const absenceDeduction = absentDeductionVal + halfDayDeductionVal + leaveDeductionVal
+
+        const effectiveOtherDeductions = isEntireMonthPreJoining ? 0 : otherDeductions
+
+        const statutory = isEntireMonthPreJoining
+            ? {
+                pfEnabled: false,
+                pfUan: salarySetup.pf_uan || null,
+                pfMode: (salarySetup.pf_mode as any) || 'statutory',
+                pfWage: 0,
+                pfEmployee: 0,
+                pfEmployer: 0,
+                pfEmployerEpf: 0,
+                pfEmployerEps: 0,
+                pfEmployeeRate: Number(salarySetup.pf_employee_rate) || 12,
+                pfEmployerRate: Number(salarySetup.pf_employer_rate) || 12,
+                esiEnabled: false,
+                esiNumber: salarySetup.esi_number || null,
+                esiMode: (salarySetup.esi_mode as any) || 'statutory',
+                esiEligible: false,
+                esiWage: 0,
+                esiEmployee: 0,
+                esiEmployer: 0,
+                esiEmployeeRate: Number(salarySetup.esi_employee_rate) || 0.75,
+                esiEmployerRate: Number(salarySetup.esi_employer_rate) || 3.25,
+                totalEmployeeStatutory: 0,
+                totalEmployerStatutory: 0,
+            }
+            : calculateStatutoryDeductions({
+                config: {
+                    basicSalary: earnedBasic,
+                    hra: earnedHra,
+                    da: earnedDa,
+                    ta: earnedTa,
+                    specialAllowance: earnedSpecial,
+                    incentive: earnedIncentive,
+                    pfEnabled: companyPfEnabled && Boolean(salarySetup.pf_enabled),
+                    pfUan: salarySetup.pf_uan,
+                    pfMode: salarySetup.pf_mode as any,
+                    pfEmployeeRate: Number(salarySetup.pf_employee_rate) || 12,
+                    pfEmployerRate: Number(salarySetup.pf_employer_rate) || 12,
+                    pfCeilingEnabled: salarySetup.pf_ceiling_enabled !== false,
+                    pfFixedAmount: Number(salarySetup.pf_fixed_amount) || 0,
+                    esiEnabled: companyEsiEnabled && Boolean(salarySetup.esi_enabled),
+                    esiNumber: salarySetup.esi_number,
+                    esiMode: salarySetup.esi_mode as any,
+                    esiEmployeeRate: Number(salarySetup.esi_employee_rate) || 0.75,
+                    esiEmployerRate: Number(salarySetup.esi_employer_rate) || 3.25,
+                    esiLimitEnabled: salarySetup.esi_limit_enabled !== false,
+                    esiFixedAmount: Number(salarySetup.esi_fixed_amount) || 0,
+                },
+                absenceDeduction,
+                bonusAmount: effectiveBonus,
+                extraDayPayment,
+                extraShiftPayment,
+            })
+
+        const netSalary = isEntireMonthPreJoining
+            ? 0
+            : (grossSalary + extraDayPayment + extraShiftPayment - absenceDeduction - effectiveOtherDeductions - statutory.totalEmployeeStatutory)
+
+        let carryForwardRecovery = 0
+        let regularAdvanceRecovery = 0
+        for (const adv of advances) {
+            const amt = Number(adv.amount) || 0
+            if (adv.particulars?.startsWith('Salary deficit carry-forward from')) {
+                carryForwardRecovery += amt
+            } else {
+                regularAdvanceRecovery += amt
+            }
+        }
+        const advanceTotal = carryForwardRecovery + regularAdvanceRecovery
+        const rawTakeHome = netSalary - advanceTotal
+        const isNegative = rawTakeHome < 0
+        const carryForwardAmount = isNegative ? Math.abs(rawTakeHome) : 0
+        const actualTakeHome = isNegative ? 0 : rawTakeHome
+
+        return {
+            grossSalary,
+            absenceDeduction,
+            netSalary,
+            advanceTotal,
+            regularAdvanceRecovery,
+            carryForwardRecovery,
+            actualTakeHome,
+            carryForwardAmount,
+            isNegative,
+            isEntireMonthPreJoining,
+            eligibleWorkingDays,
+            salaryBreakdownBase: {
+                monthly_basic_salary: basic,
+                monthly_gross_salary: monthlyGross,
+                basic_salary: earnedBasic,
+                hra: earnedHra,
+                da: earnedDa,
+                ta: earnedTa,
+                special_allowance: earnedSpecial,
+                incentive: earnedIncentive,
+                monthly_bonus: Number(effectiveBonus.toFixed(2)),
+                bonus_title: bonusTitle,
+                bonus_type: bonusType,
+                gross_salary: grossSalary,
+                total_working_days: totalWorkingDaysVal,
+                eligible_working_days: eligibleWorkingDays,
+                joining_date: joiningDate || null,
+                pre_joining_days: preJoiningDaysVal,
+                pre_joining_deduction: 0,
+                absent_days: absentDaysVal,
+                half_days: halfDaysVal,
+                extra_days: extraDaysVal,
+                extra_day_payment: Number(extraDayPayment.toFixed(2)),
+                extra_shift_full: extraShiftFull,
+                extra_shift_half: extraShiftHalf,
+                extra_shift_equivalent_days: Number(extraShiftEquivVal.toFixed(1)),
+                extra_shift_payment: Number(extraShiftPayment.toFixed(2)),
+                absent_deduction_multiplier: multiplier,
+                per_day_rate: Number(perDayRate.toFixed(2)),
+                absence_deduction: Number(absenceDeduction.toFixed(2)),
+                absent_deduction: Number(absentDeductionVal.toFixed(2)),
+                half_day_deduction: Number(halfDayDeductionVal.toFixed(2)),
+                lop_half_days: lopHalfDaysVal,
+                leave_deduction: Number(leaveDeductionVal.toFixed(2)),
+                other_deductions: effectiveOtherDeductions,
+                pf_enabled: statutory.pfEnabled,
+                pf_uan: statutory.pfUan,
+                pf_mode: statutory.pfMode,
+                pf_wage: statutory.pfWage,
+                pf_employee: statutory.pfEmployee,
+                pf_employer: statutory.pfEmployer,
+                pf_employer_epf: statutory.pfEmployerEpf,
+                pf_employer_eps: statutory.pfEmployerEps,
+                pf_employee_rate: statutory.pfEmployeeRate,
+                pf_employer_rate: statutory.pfEmployerRate,
+                esi_enabled: statutory.esiEnabled,
+                esi_number: statutory.esiNumber,
+                esi_mode: statutory.esiMode,
+                esi_eligible: statutory.esiEligible,
+                esi_wage: statutory.esiWage,
+                esi_employee: statutory.esiEmployee,
+                esi_employer: statutory.esiEmployer,
+                esi_employee_rate: statutory.esiEmployeeRate,
+                esi_employer_rate: statutory.esiEmployerRate,
+                statutory_deductions: statutory.totalEmployeeStatutory,
+                net_salary: Number(netSalary.toFixed(2)),
+                advance_recovery: Number(regularAdvanceRecovery.toFixed(2)),
+                carry_forward_recovery: Number(carryForwardRecovery.toFixed(2)),
+                total_advance_recovery: Number(advanceTotal.toFixed(2)),
+                take_home: Number(actualTakeHome.toFixed(2)),
+                carry_forward: Number(carryForwardAmount.toFixed(2)),
+            }
+        }
+    }
+
     /** Update a monthly summary and recalculate its payslip if already generated */
     static async updateAndRecalculateSummary(
         existingSummary: {
@@ -563,6 +866,8 @@ export class SalaryService {
             extraShiftHalf?: number
             extraShiftEquivalentDays?: number
             lopHalfDays?: number
+            preJoiningDays?: number
+            joiningDate?: string | null
             monthlyBonus?: number
             bonusTitle?: string
             bonusType?: string
@@ -589,6 +894,8 @@ export class SalaryService {
                     extra_shift_half: metrics.extraShiftHalf ?? currentBD.extra_shift_half ?? 0,
                     extra_shift_equivalent_days: metrics.extraShiftEquivalentDays ?? currentBD.extra_shift_equivalent_days ?? 0,
                     lop_half_days: metrics.lopHalfDays ?? currentBD.lop_half_days ?? 0,
+                    ...(metrics.preJoiningDays !== undefined ? { pre_joining_days: metrics.preJoiningDays } : {}),
+                    ...(metrics.joiningDate !== undefined ? { joining_date: metrics.joiningDate } : {}),
                     ...(metrics.monthlyBonus !== undefined ? {
                         monthly_bonus: Number(metrics.monthlyBonus.toFixed(2)),
                         bonus_title: metrics.bonusTitle || currentBD.bonus_title || 'Monthly Bonus',
@@ -646,14 +953,6 @@ export class SalaryService {
             }
             const multiplier = empLocation?.absent_deduction_multiplier ?? officeSettingsData?.absent_deduction_multiplier ?? 1
 
-            const basic = Number(salarySetup.basic_salary) || 0
-            const hra = Number(salarySetup.hra) || 0
-            const da = Number(salarySetup.da) || 0
-            const ta = Number(salarySetup.ta) || 0
-            const special = Number(salarySetup.special_allowance) || 0
-            const incentiveAmt = Number(salarySetup.incentive) || 0
-            const otherDeductions = Number(salarySetup.other_deductions) || 0
-
             const bonusRecords = await client.query.monthlyBonuses.findMany({
                 where: and(
                     eq(monthlyBonuses.profile_id, existingSummary.profile_id),
@@ -668,60 +967,19 @@ export class SalaryService {
             const bonusType = metrics.bonusType || bonusRecords[0]?.bonus_type || 'festival_bonus'
 
             const currentBD = (existingSummary.salary_breakdown as Record<string, any>) || {}
-            const extraShiftEquiv = metrics.extraShiftEquivalentDays !== undefined 
-                ? metrics.extraShiftEquivalentDays 
+            const extraShiftEquiv = metrics.extraShiftEquivalentDays !== undefined
+                ? metrics.extraShiftEquivalentDays
                 : (Number(currentBD.extra_shift_equivalent_days) || 0)
-
-            const baseGross = basic + hra + da + ta + special + incentiveAmt
-            const totalWorkingDaysVal = metrics.totalWorkingDays || 1
-            const absentDaysVal = metrics.absentDays || 0
-            const halfDaysVal = metrics.halfDays || 0
-            const extraDaysVal = metrics.extraDays || 0
-
-            // Pro-rate absence deduction
-            const perDayRate = baseGross / totalWorkingDaysVal
-            const extraDayPayment = extraDaysVal * perDayRate
-            const extraShiftPayment = extraShiftEquiv * perDayRate
-            const absentDeductionVal = absentDaysVal * multiplier * perDayRate
-            const halfDayDeductionVal = halfDaysVal * 0.5 * perDayRate
             const lopHalfDaysVal = metrics.lopHalfDays ?? (Number(currentBD.lop_half_days) || 0)
-            const leaveDeductionVal = lopHalfDaysVal * 0.5 * perDayRate
-            const absenceDeduction = absentDeductionVal + halfDayDeductionVal + leaveDeductionVal
+            const preJoiningDaysVal = metrics.preJoiningDays !== undefined
+                ? metrics.preJoiningDays
+                : (Number(currentBD.pre_joining_days) || 0)
+            const joiningDateVal = metrics.joiningDate !== undefined
+                ? metrics.joiningDate
+                : (currentBD.joining_date || null)
 
             const companyPfEnabled = Boolean((officeSettingsData as any)?.pf_enabled)
             const companyEsiEnabled = Boolean((officeSettingsData as any)?.esi_enabled)
-
-            const grossSalary = baseGross + bonusAmt
-            const statutory = calculateStatutoryDeductions({
-                config: {
-                    basicSalary: basic,
-                    hra,
-                    da,
-                    ta,
-                    specialAllowance: special,
-                    incentive: incentiveAmt,
-                    pfEnabled: companyPfEnabled && Boolean(salarySetup.pf_enabled),
-                    pfUan: salarySetup.pf_uan,
-                    pfMode: salarySetup.pf_mode,
-                    pfEmployeeRate: Number(salarySetup.pf_employee_rate) || 12,
-                    pfEmployerRate: Number(salarySetup.pf_employer_rate) || 12,
-                    pfCeilingEnabled: salarySetup.pf_ceiling_enabled !== false,
-                    pfFixedAmount: Number(salarySetup.pf_fixed_amount) || 0,
-                    esiEnabled: companyEsiEnabled && Boolean(salarySetup.esi_enabled),
-                    esiNumber: salarySetup.esi_number,
-                    esiMode: salarySetup.esi_mode,
-                    esiEmployeeRate: Number(salarySetup.esi_employee_rate) || 0.75,
-                    esiEmployerRate: Number(salarySetup.esi_employer_rate) || 3.25,
-                    esiLimitEnabled: salarySetup.esi_limit_enabled !== false,
-                    esiFixedAmount: Number(salarySetup.esi_fixed_amount) || 0,
-                },
-                absenceDeduction,
-                bonusAmount: bonusAmt,
-                extraDayPayment,
-                extraShiftPayment,
-            })
-
-            const netSalary = grossSalary + extraDayPayment + extraShiftPayment - absenceDeduction - otherDeductions - statutory.totalEmployeeStatutory
 
             const lastDay = new Date(existingSummary.year, existingSummary.month, 0).getDate()
             const endDate = `${existingSummary.year}-${String(existingSummary.month).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`
@@ -738,7 +996,11 @@ export class SalaryService {
                 eq(employeeAdvances.status, 'adjusted'),
                 or(
                     sql`(${employeeAdvances.date}::date > (${employeeAdvances.adjusted_in_year}::text || '-' || LPAD(${employeeAdvances.adjusted_in_month}::text, 2, '0') || '-01')::date + INTERVAL '1 month' - INTERVAL '1 day')`,
-                    gt(employeeAdvances.date, endDate)
+                    and(
+                        eq(employeeAdvances.adjusted_in_month, existingSummary.month),
+                        eq(employeeAdvances.adjusted_in_year, existingSummary.year),
+                        gt(employeeAdvances.date, endDate)
+                    )
                 )
             ))
 
@@ -761,79 +1023,39 @@ export class SalaryService {
                 )
             ))
 
-            let carryForwardRecovery = 0
-            let regularAdvanceRecovery = 0
-            for (const adv of advancesList) {
-                const amt = Number(adv.amount) || 0
-                if (adv.particulars?.startsWith('Salary deficit carry-forward from')) {
-                    carryForwardRecovery += amt
-                } else {
-                    regularAdvanceRecovery += amt
-                }
-            }
-            const advanceTotal = carryForwardRecovery + regularAdvanceRecovery
+            const calc = this.calculatePayslipAmounts({
+                salarySetup,
+                totalWorkingDays: metrics.totalWorkingDays || 1,
+                absentDays: metrics.absentDays || 0,
+                halfDays: metrics.halfDays || 0,
+                extraDays: metrics.extraDays || 0,
+                extraShiftFull: metrics.extraShiftFull ?? currentBD.extra_shift_full ?? 0,
+                extraShiftHalf: metrics.extraShiftHalf ?? currentBD.extra_shift_half ?? 0,
+                extraShiftEquivalentDays: extraShiftEquiv,
+                lopHalfDays: lopHalfDaysVal,
+                preJoiningDays: preJoiningDaysVal,
+                joiningDate: joiningDateVal,
+                multiplier,
+                bonusAmount: bonusAmt,
+                bonusTitle,
+                bonusType,
+                companyPfEnabled,
+                companyEsiEnabled,
+                advances: advancesList,
+            })
 
-            const rawTakeHome = netSalary - advanceTotal
-
-            // Handle negative take-home: carry forward deficit as next-month advance
-            const isNegative = rawTakeHome < 0
-            const carryForwardAmount = isNegative ? Math.abs(rawTakeHome) : 0
-            const actualTakeHome = isNegative ? 0 : rawTakeHome
+            const {
+                grossSalary,
+                absenceDeduction,
+                netSalary,
+                advanceTotal,
+                actualTakeHome,
+                carryForwardAmount,
+                isNegative,
+            } = calc
 
             const salaryBreakdown = {
-                basic_salary: basic,
-                hra,
-                da,
-                ta,
-                special_allowance: special,
-                incentive: incentiveAmt,
-                monthly_bonus: Number(bonusAmt.toFixed(2)),
-                bonus_title: bonusTitle,
-                bonus_type: bonusType,
-                gross_salary: grossSalary,
-                total_working_days: totalWorkingDaysVal,
-                absent_days: absentDaysVal,
-                half_days: halfDaysVal,
-                extra_days: extraDaysVal,
-                extra_day_payment: Number(extraDayPayment.toFixed(2)),
-                extra_shift_full: metrics.extraShiftFull ?? currentBD.extra_shift_full ?? 0,
-                extra_shift_half: metrics.extraShiftHalf ?? currentBD.extra_shift_half ?? 0,
-                extra_shift_equivalent_days: Number(extraShiftEquiv.toFixed(1)),
-                extra_shift_payment: Number(extraShiftPayment.toFixed(2)),
-                absent_deduction_multiplier: multiplier,
-                per_day_rate: Number(perDayRate.toFixed(2)),
-                absence_deduction: Number(absenceDeduction.toFixed(2)),
-                absent_deduction: Number(absentDeductionVal.toFixed(2)),
-                half_day_deduction: Number(halfDayDeductionVal.toFixed(2)),
-                lop_half_days: lopHalfDaysVal,
-                leave_deduction: Number(leaveDeductionVal.toFixed(2)),
-                other_deductions: otherDeductions,
-                pf_enabled: statutory.pfEnabled,
-                pf_uan: statutory.pfUan,
-                pf_mode: statutory.pfMode,
-                pf_wage: statutory.pfWage,
-                pf_employee: statutory.pfEmployee,
-                pf_employer: statutory.pfEmployer,
-                pf_employer_epf: statutory.pfEmployerEpf,
-                pf_employer_eps: statutory.pfEmployerEps,
-                pf_employee_rate: statutory.pfEmployeeRate,
-                pf_employer_rate: statutory.pfEmployerRate,
-                esi_enabled: statutory.esiEnabled,
-                esi_number: statutory.esiNumber,
-                esi_mode: statutory.esiMode,
-                esi_eligible: statutory.esiEligible,
-                esi_wage: statutory.esiWage,
-                esi_employee: statutory.esiEmployee,
-                esi_employer: statutory.esiEmployer,
-                esi_employee_rate: statutory.esiEmployeeRate,
-                esi_employer_rate: statutory.esiEmployerRate,
-                statutory_deductions: statutory.totalEmployeeStatutory,
-                net_salary: Number(netSalary.toFixed(2)),
-                advance_recovery: Number(regularAdvanceRecovery.toFixed(2)),
-                carry_forward_recovery: Number(carryForwardRecovery.toFixed(2)),
-                total_advance_recovery: Number(advanceTotal.toFixed(2)),
-                take_home: Number(actualTakeHome.toFixed(2)),
-                carry_forward: Number(carryForwardAmount.toFixed(2)),
+                ...calc.salaryBreakdownBase,
                 source: metrics.source || (existingSummary.salary_breakdown as any)?.source || 'compiled'
             }
 
@@ -951,14 +1173,15 @@ export class SalaryService {
         month: number,
         year: number,
         profileId?: string,
-        forceRecalculate: boolean = false
+        forceRecalculate: boolean = false,
+        tenantId?: string
     ) {
         // Get all active employees or a specific employee
         const employees = await db.query.profiles.findMany({
             where: profileId
-                ? eq(profiles.id, profileId)
-                : eq(profiles.status, 'active'),
-            columns: { id: true, full_name: true, email: true }
+                ? (tenantId ? and(eq(profiles.id, profileId), eq(profiles.tenant_id, tenantId)) : eq(profiles.id, profileId))
+                : (tenantId ? and(eq(profiles.status, 'active'), eq(profiles.tenant_id, tenantId)) : eq(profiles.status, 'active')),
+            columns: { id: true, full_name: true, email: true, joining_date: true }
         })
 
         const employeeIds = employees.map(e => e.id)
@@ -1037,8 +1260,29 @@ export class SalaryService {
                 }
             }
 
-            // Filter attendance records in memory
-            const records = allAttendanceRecords.filter(r => r.profile_id === employee.id)
+            // Determine joining-date employment window for this month
+            const empJoiningDate = employee.joining_date ? String(employee.joining_date).slice(0, 10) : null
+            const isFullMonthPreJoining = Boolean(empJoiningDate && empJoiningDate > endDate)
+            if (isFullMonthPreJoining && !existingSummary && !profileId) {
+                // Bulk compile skips generating draft rows for months strictly before joining date
+                continue
+            }
+
+            const effectiveMonthStart = (empJoiningDate && empJoiningDate > startDate)
+                ? empJoiningDate
+                : startDate
+            const firstEmployedDay = isFullMonthPreJoining
+                ? lastDay + 1
+                : Number(effectiveMonthStart.slice(8, 10))
+            const preJoiningDays = isFullMonthPreJoining
+                ? lastDay
+                : Math.max(0, firstEmployedDay - 1)
+
+            // Filter attendance records in memory (exclude pre-joining days for mid-month joiners)
+            const records = allAttendanceRecords.filter(r =>
+                r.profile_id === employee.id &&
+                (isFullMonthPreJoining ? false : r.date >= effectiveMonthStart)
+            )
 
             // Determine employee's office location
             const empRecordWithLoc = records.find(r => r.location_id)
@@ -1088,7 +1332,7 @@ export class SalaryService {
                     const d = cur.getDate()
                     const dateStr = `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`
 
-                    if (y === year && m === month && !empOffDays.includes(cur.getDay()) && !empClosureDates.has(dateStr)) {
+                    if (!isFullMonthPreJoining && dateStr >= effectiveMonthStart && y === year && m === month && !empOffDays.includes(cur.getDay()) && !empClosureDates.has(dateStr)) {
                         // Check if an attendance record overrides this leave day
                         const attRecord = records.find(r => r.date === dateStr)
                         const isSplitLop = isSplitHalfPaidHalfLopRemark(attRecord?.remarks)
@@ -1140,8 +1384,20 @@ export class SalaryService {
             const halfDays = regularRecords.filter(r => r.is_half_day).length
             const extraDays = extraRecords.length
 
+            // Helper: detect system-generated absent placeholders on non-working days
+            const isSystemAbsentPlaceholder = (r: { check_in?: any; check_out?: any; remarks?: string | null }) =>
+                !r.check_in && !r.check_out && Boolean(r.remarks && r.remarks.toLowerCase().includes('system generated'))
+
             // Count explicit absents: count records explicitly marked as 'absent', OR records that have no check-in/out and are verified/pending but are not on off-days, holidays, or leaves.
             const explicitAbsents = records.filter(r => {
+                if (isSystemAbsentPlaceholder(r)) {
+                    const [y, m, d] = r.date.split('-').map(Number)
+                    const dayOfWeek = new Date(y, m - 1, d).getDay()
+                    const isWeeklyOff = empOffDays.includes(dayOfWeek)
+                    const isHoliday = empClosureDates.has(r.date)
+                    const hasLeave = employeeLeaves.some(l => r.date >= l.start_date && r.date <= l.end_date)
+                    if (isWeeklyOff || isHoliday || hasLeave) return false
+                }
                 const isMarkedAbsent = r.status === 'absent' || (r.remarks && r.remarks.toLowerCase().includes('absent'))
                 if (isMarkedAbsent) return true
                 if (!r.check_in && !r.check_out) {
@@ -1157,9 +1413,9 @@ export class SalaryService {
                 return false
             }).length
             
-            // Count inferred absents on required working days that have no attendance record AND no leave record
+            // Count inferred absents on required working days from joining date onward that have no attendance record AND no leave record
             let inferredAbsents = 0
-            for (let d = 1; d <= lastDay; d++) {
+            for (let d = firstEmployedDay; d <= lastDay; d++) {
                 const dateStr = `${year}-${String(month).padStart(2, '0')}-${String(d).padStart(2, '0')}`
                 const dateObj = new Date(year, month - 1, d)
                 const dayOfWeek = dateObj.getDay()
@@ -1247,6 +1503,8 @@ export class SalaryService {
                         extraShiftHalf: halfExtraShifts,
                         extraShiftEquivalentDays,
                         lopHalfDays,
+                        preJoiningDays,
+                        joiningDate: empJoiningDate,
                         monthlyBonus: bonusAmt,
                         bonusTitle,
                         bonusType,
@@ -1257,6 +1515,7 @@ export class SalaryService {
                     results.push(existingSummary)
                 }
             } else {
+                const eligibleWorkingDaysDraft = Math.max(0, totalWorkingDays - preJoiningDays)
                 const [newSummary] = await db.insert(monthlyAttendanceSummary).values({
                     profile_id: employee.id,
                     month,
@@ -1274,6 +1533,9 @@ export class SalaryService {
                         extra_shift_half: halfExtraShifts,
                         extra_shift_equivalent_days: Number(extraShiftEquivalentDays.toFixed(1)),
                         lop_half_days: lopHalfDays,
+                        pre_joining_days: preJoiningDays,
+                        eligible_working_days: eligibleWorkingDaysDraft,
+                        joining_date: empJoiningDate,
                         monthly_bonus: Number(bonusAmt.toFixed(2)),
                         bonus_title: bonusTitle,
                         bonus_type: bonusType,
@@ -1296,6 +1558,9 @@ export class SalaryService {
                             extra_shift_half: halfExtraShifts,
                             extra_shift_equivalent_days: Number(extraShiftEquivalentDays.toFixed(1)),
                             lop_half_days: lopHalfDays,
+                            pre_joining_days: preJoiningDays,
+                            eligible_working_days: eligibleWorkingDaysDraft,
+                            joining_date: empJoiningDate,
                             monthly_bonus: Number(bonusAmt.toFixed(2)),
                             bonus_title: bonusTitle,
                             bonus_type: bonusType,
@@ -1313,9 +1578,9 @@ export class SalaryService {
     }
 
     /** Get monthly summaries for a month/year */
-    static async getMonthlySummaries(month: number, year: number) {
+    static async getMonthlySummaries(month: number, year: number, tenantId?: string) {
         // Fetch summaries and active setups concurrently to eliminate sequential DB roundtrips
-        const [summaries, activeSetups] = await Promise.all([
+        const [rawSummaries, activeSetups] = await Promise.all([
             db.query.monthlyAttendanceSummary.findMany({
                 where: and(
                     eq(monthlyAttendanceSummary.month, month),
@@ -1323,7 +1588,7 @@ export class SalaryService {
                 ),
                 with: {
                     profile: {
-                        columns: { id: true, full_name: true, email: true, role: true, payslip_enabled: true },
+                        columns: { id: true, tenant_id: true, full_name: true, email: true, role: true, payslip_enabled: true, joining_date: true },
                         with: {
                             designation: {
                                 columns: { name: true }
@@ -1341,6 +1606,10 @@ export class SalaryService {
                 where: eq(employeeSalarySetup.is_active, true)
             })
         ])
+
+        const summaries = tenantId
+            ? rawSummaries.filter(s => s.profile?.tenant_id === tenantId)
+            : rawSummaries
 
         const activeSetupsMap = new Map<string, boolean>()
 
@@ -1433,6 +1702,21 @@ export class SalaryService {
                             recompile_reason: 'Leave status or dates were edited after compilation'
                         })
                     }
+
+                    // Flag joining date changes after compilation
+                    const bd = (s.salary_breakdown as Record<string, any> | null) || {}
+                    const empJoinDate = s.profile?.joining_date ? String(s.profile.joining_date).slice(0, 10) : null
+                    const bdJoinDate = bd.joining_date ? String(bd.joining_date).slice(0, 10) : null
+                    const joinAffectsMonth = Boolean(
+                        (empJoinDate && empJoinDate > startDate && bdJoinDate !== empJoinDate) ||
+                        (bdJoinDate && bdJoinDate > startDate && bdJoinDate !== empJoinDate)
+                    )
+                    if (joinAffectsMonth) {
+                        staleMap.set(s.profile_id, {
+                            needs_recompile: true,
+                            recompile_reason: 'Joining date changed after compilation'
+                        })
+                    }
                 }
             } catch (err) {
                 console.warn('[SalaryService.getMonthlySummaries] Failed to check for stale summaries:', err)
@@ -1487,7 +1771,7 @@ export class SalaryService {
                 ),
                 with: {
                     profile: {
-                        columns: { full_name: true, email: true }
+                        columns: { full_name: true, email: true, joining_date: true }
                     }
                 }
             })
@@ -1589,14 +1873,6 @@ export class SalaryService {
             const empLocation = locId ? locationsMap.get(locId) : (allLocations.length === 1 ? allLocations[0] : null)
             const multiplier = empLocation?.absent_deduction_multiplier ?? officeSettingsData?.absent_deduction_multiplier ?? 1
 
-            const basic = Number(salarySetup.basic_salary) || 0
-            const hra = Number(salarySetup.hra) || 0
-            const da = Number(salarySetup.da) || 0
-            const ta = Number(salarySetup.ta) || 0
-            const special = Number(salarySetup.special_allowance) || 0
-            const incentiveAmt = Number(salarySetup.incentive) || 0
-            const otherDeductions = Number(salarySetup.other_deductions) || 0
-
             const empBonuses = allBonuses.filter(b => b.profile_id === summary.profile_id)
             const bonusAmt = empBonuses.reduce((sum, b) => sum + (Number(b.amount) || 0), 0)
             const bonusTitle = empBonuses.length > 0 ? empBonuses[0].title : 'Monthly Bonus'
@@ -1612,63 +1888,25 @@ export class SalaryService {
                 ? (fullExtraShifts * 1.0 + halfExtraShifts * 0.5)
                 : (Number(summaryBD?.extra_shift_equivalent_days) || 0)
 
-            const baseGross = basic + hra + da + ta + special + incentiveAmt
-            const totalWorkingDays = summary.total_working_days || 1
-            const absentDays = summary.total_absent_days || 0
-            const halfDays = summary.total_half_days || 0
-
-            // Pro-rate absence deduction
-            const perDayRate = baseGross / totalWorkingDays
-            const extraDayPayment = extraDays * perDayRate
-            const extraShiftPayment = extraShiftEquivDays * perDayRate
-            const absentDeductionVal = absentDays * multiplier * perDayRate
-            const halfDayDeductionVal = halfDays * 0.5 * perDayRate
-            const lopHalfDaysVal = Number(summaryBD?.lop_half_days) || 0
-            const leaveDeductionVal = lopHalfDaysVal * 0.5 * perDayRate
-            const absenceDeduction = absentDeductionVal + halfDayDeductionVal + leaveDeductionVal
-
-            const companyPfEnabled = Boolean((officeSettingsData as any)?.pf_enabled)
-            const companyEsiEnabled = Boolean((officeSettingsData as any)?.esi_enabled)
-
-            const grossSalary = baseGross + bonusAmt
-            const statutory = calculateStatutoryDeductions({
-                config: {
-                    basicSalary: basic,
-                    hra,
-                    da,
-                    ta,
-                    specialAllowance: special,
-                    incentive: incentiveAmt,
-                    pfEnabled: companyPfEnabled && Boolean(salarySetup.pf_enabled),
-                    pfUan: salarySetup.pf_uan,
-                    pfMode: salarySetup.pf_mode,
-                    pfEmployeeRate: Number(salarySetup.pf_employee_rate) || 12,
-                    pfEmployerRate: Number(salarySetup.pf_employer_rate) || 12,
-                    pfCeilingEnabled: salarySetup.pf_ceiling_enabled !== false,
-                    pfFixedAmount: Number(salarySetup.pf_fixed_amount) || 0,
-                    esiEnabled: companyEsiEnabled && Boolean(salarySetup.esi_enabled),
-                    esiNumber: salarySetup.esi_number,
-                    esiMode: salarySetup.esi_mode,
-                    esiEmployeeRate: Number(salarySetup.esi_employee_rate) || 0.75,
-                    esiEmployerRate: Number(salarySetup.esi_employer_rate) || 3.25,
-                    esiLimitEnabled: salarySetup.esi_limit_enabled !== false,
-                    esiFixedAmount: Number(salarySetup.esi_fixed_amount) || 0,
-                },
-                absenceDeduction,
-                bonusAmount: bonusAmt,
-                extraDayPayment,
-                extraShiftPayment,
-            })
-
-            const netSalary = grossSalary + extraDayPayment + extraShiftPayment - absenceDeduction - otherDeductions - statutory.totalEmployeeStatutory
-
             const lastDay = new Date(summary.year, summary.month, 0).getDate()
+            const monthStartDate = `${summary.year}-${String(summary.month).padStart(2, '0')}-01`
             const endDate = `${summary.year}-${String(summary.month).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`
+            const empJoinDate = summary.profile?.joining_date ? String(summary.profile.joining_date).slice(0, 10) : (summaryBD?.joining_date || null)
+            let preJoiningDays = Number(summaryBD?.pre_joining_days) || 0
+            if (empJoinDate) {
+                if (empJoinDate > endDate) {
+                    preJoiningDays = lastDay
+                } else if (empJoinDate > monthStartDate) {
+                    preJoiningDays = Math.max(0, Number(empJoinDate.slice(8, 10)) - 1)
+                } else {
+                    preJoiningDays = 0
+                }
+            }
 
-            // Reset any wrongly adjusted advances for this employee:
+            // Reset any wrongly adjusted advances for this employee inside tx:
             // 1. Advances adjusted in a month prior to their actual date.
             // 2. Advances adjusted in this month but their date is in the future.
-            await db.update(employeeAdvances).set({
+            await tx.update(employeeAdvances).set({
                 status: 'pending',
                 adjusted_in_month: null,
                 adjusted_in_year: null,
@@ -1677,7 +1915,11 @@ export class SalaryService {
                 eq(employeeAdvances.status, 'adjusted'),
                 or(
                     sql`(${employeeAdvances.date}::date > (${employeeAdvances.adjusted_in_year}::text || '-' || LPAD(${employeeAdvances.adjusted_in_month}::text, 2, '0') || '-01')::date + INTERVAL '1 month' - INTERVAL '1 day')`,
-                    gt(employeeAdvances.date, endDate)
+                    and(
+                        eq(employeeAdvances.adjusted_in_month, summary.month),
+                        eq(employeeAdvances.adjusted_in_year, summary.year),
+                        gt(employeeAdvances.date, endDate)
+                    )
                 )
             ))
 
@@ -1700,79 +1942,40 @@ export class SalaryService {
                 )
             ))
 
-            let carryForwardRecovery = 0
-            let regularAdvanceRecovery = 0
-            for (const adv of advancesList) {
-                const amt = Number(adv.amount) || 0
-                if (adv.particulars?.startsWith('Salary deficit carry-forward from')) {
-                    carryForwardRecovery += amt
-                } else {
-                    regularAdvanceRecovery += amt
-                }
-            }
-            const advanceTotal = carryForwardRecovery + regularAdvanceRecovery
+            const calc = SalaryService.calculatePayslipAmounts({
+                salarySetup,
+                totalWorkingDays: summary.total_working_days || lastDay,
+                absentDays: summary.total_absent_days || 0,
+                halfDays: summary.total_half_days || 0,
+                extraDays,
+                extraShiftFull: fullExtraShifts || (summaryBD?.extra_shift_full || 0),
+                extraShiftHalf: halfExtraShifts || (summaryBD?.extra_shift_half || 0),
+                extraShiftEquivalentDays: extraShiftEquivDays,
+                lopHalfDays: Number(summaryBD?.lop_half_days) || 0,
+                preJoiningDays,
+                joiningDate: empJoinDate,
+                multiplier,
+                bonusAmount: bonusAmt,
+                bonusTitle,
+                bonusType,
+                companyPfEnabled,
+                companyEsiEnabled,
+                advances: advancesList,
+            })
 
-            const rawTakeHome = netSalary - advanceTotal
-
-            // Handle negative take-home: carry forward deficit as next-month advance
-            const isNegative = rawTakeHome < 0
-            const carryForwardAmount = isNegative ? Math.abs(rawTakeHome) : 0
-            const actualTakeHome = isNegative ? 0 : rawTakeHome
+            const {
+                grossSalary,
+                absenceDeduction,
+                netSalary,
+                advanceTotal,
+                actualTakeHome,
+                carryForwardAmount,
+                isNegative,
+            } = calc
 
             const salaryBreakdown = {
-                basic_salary: basic,
-                hra,
-                da,
-                ta,
-                special_allowance: special,
-                incentive: incentiveAmt,
-                monthly_bonus: Number(bonusAmt.toFixed(2)),
-                bonus_title: bonusTitle,
-                bonus_type: bonusType,
-                gross_salary: grossSalary,
-                total_working_days: totalWorkingDays,
-                absent_days: absentDays,
-                half_days: halfDays,
-                extra_days: extraDays,
-                extra_day_payment: Number(extraDayPayment.toFixed(2)),
-                extra_shift_full: fullExtraShifts || (summaryBD?.extra_shift_full || 0),
-                extra_shift_half: halfExtraShifts || (summaryBD?.extra_shift_half || 0),
-                extra_shift_equivalent_days: Number(extraShiftEquivDays.toFixed(1)),
-                extra_shift_payment: Number(extraShiftPayment.toFixed(2)),
-                absent_deduction_multiplier: multiplier,
-                per_day_rate: Number(perDayRate.toFixed(2)),
-                absence_deduction: Number(absenceDeduction.toFixed(2)),
-                absent_deduction: Number(absentDeductionVal.toFixed(2)),
-                half_day_deduction: Number(halfDayDeductionVal.toFixed(2)),
-                lop_half_days: lopHalfDaysVal,
-                leave_deduction: Number(leaveDeductionVal.toFixed(2)),
-                other_deductions: otherDeductions,
-                pf_enabled: statutory.pfEnabled,
-                pf_uan: statutory.pfUan,
-                pf_mode: statutory.pfMode,
-                pf_wage: statutory.pfWage,
-                pf_employee: statutory.pfEmployee,
-                pf_employer: statutory.pfEmployer,
-                pf_employer_epf: statutory.pfEmployerEpf,
-                pf_employer_eps: statutory.pfEmployerEps,
-                pf_employee_rate: statutory.pfEmployeeRate,
-                pf_employer_rate: statutory.pfEmployerRate,
-                esi_enabled: statutory.esiEnabled,
-                esi_number: statutory.esiNumber,
-                esi_mode: statutory.esiMode,
-                esi_eligible: statutory.esiEligible,
-                esi_wage: statutory.esiWage,
-                esi_employee: statutory.esiEmployee,
-                esi_employer: statutory.esiEmployer,
-                esi_employee_rate: statutory.esiEmployeeRate,
-                esi_employer_rate: statutory.esiEmployerRate,
-                statutory_deductions: statutory.totalEmployeeStatutory,
-                net_salary: Number(netSalary.toFixed(2)),
-                advance_recovery: Number(regularAdvanceRecovery.toFixed(2)),
-                carry_forward_recovery: Number(carryForwardRecovery.toFixed(2)),
-                total_advance_recovery: Number(advanceTotal.toFixed(2)),
-                take_home: Number(actualTakeHome.toFixed(2)),
-                carry_forward: Number(carryForwardAmount.toFixed(2)),
+                ...calc.salaryBreakdownBase,
+                source: summaryBD?.source || 'compiled',
             }
 
             // Update summary with payslip data
@@ -2188,8 +2391,446 @@ export class SalaryService {
         })
     }
 
+    /**
+     * Pure chronological bank-passbook ledger builder from payslips, advances, and payments.
+     * Supports develop's monthly_bonus, extra_day_payment, extra_shift_payment, pf_employee, and esi_employee.
+     */
+    static buildPassbookLedger({
+        summaries,
+        advances,
+        fromMonth,
+        fromYear,
+        toMonth,
+        toYear,
+    }: {
+        summaries: Array<{
+            id: string
+            month: number
+            year: number
+            total_working_days?: number
+            total_present_days?: number
+            total_absent_days?: number
+            total_half_days?: number
+            total_leaves?: string | number | null
+            gross_salary?: string | number | null
+            absence_deduction?: string | number | null
+            net_salary?: string | number | null
+            advance_recovery?: string | number | null
+            take_home?: string | number | null
+            salary_breakdown?: any
+            updated_at?: Date | string | null
+            created_at?: Date | string | null
+            payments?: Array<{
+                id: string
+                amount: string | number
+                paid_mode: string
+                pay_date: string
+                pay_reference_no?: string | null
+                payment_remarks?: string | null
+                created_at?: Date | string | null
+            }>
+        }>
+        advances: Array<{
+            id: string
+            date: string
+            amount: string | number
+            particulars: string
+            status: string
+            adjusted_in_month?: number | null
+            adjusted_in_year?: number | null
+            created_at?: Date | string | null
+        }>
+        fromMonth?: number
+        fromYear?: number
+        toMonth?: number
+        toYear?: number
+    }) {
+        type RawEvent = {
+            id: string
+            date: string
+            sortOrder: number
+            createdMs: number
+            secondaryDate: string | null
+            type: 'advance' | 'salary' | 'payment'
+            title: string
+            particulars: string
+            month: number | null
+            year: number | null
+            grossEarning: number
+            deduction: number
+            statutoryDeduction: number
+            netEarning: number
+            advanceTaken: number
+            advanceRecovered: number
+            regularAdvanceRecovered: number
+            carryForwardRecovered: number
+            carryForwardGenerated: number
+            takeHome: number
+            paidAmount: number
+            statusLabel: string
+            balanceDelta: number
+        }
+
+        const rawEvents: RawEvent[] = []
+        let pendingAdvanceBalance = 0
+
+        for (const adv of advances) {
+            const amt = Number(adv.amount) || 0
+            if (adv.status === 'pending') {
+                pendingAdvanceBalance += amt
+            }
+            // Carry-forward rows are internal transfers of an already-recorded advance deficit, not fresh cash advances
+            if (adv.particulars?.startsWith('Salary deficit carry-forward from')) {
+                continue
+            }
+
+            const [yStr, mStr] = (adv.date || '').split('-')
+            const statusLabel = adv.status === 'adjusted' && adv.adjusted_in_month && adv.adjusted_in_year
+                ? `Adjusted (${MONTH_NAMES[adv.adjusted_in_month - 1]?.slice(0, 3) || adv.adjusted_in_month} ${adv.adjusted_in_year})`
+                : 'Pending'
+
+            rawEvents.push({
+                id: `adv-${adv.id}`,
+                date: adv.date,
+                sortOrder: 1,
+                createdMs: adv.created_at ? new Date(adv.created_at).getTime() : 0,
+                secondaryDate: null,
+                type: 'advance',
+                title: 'Advance Taken',
+                particulars: adv.particulars || 'Advance',
+                month: Number(mStr) || null,
+                year: Number(yStr) || null,
+                grossEarning: 0,
+                deduction: 0,
+                statutoryDeduction: 0,
+                netEarning: 0,
+                advanceTaken: Number(amt.toFixed(2)),
+                advanceRecovered: 0,
+                regularAdvanceRecovered: 0,
+                carryForwardRecovered: 0,
+                carryForwardGenerated: 0,
+                takeHome: 0,
+                paidAmount: 0,
+                statusLabel,
+                balanceDelta: -amt,
+            })
+        }
+
+        for (const s of summaries) {
+            const bd = (s.salary_breakdown as Record<string, any> | null) || null
+            const lastDay = new Date(s.year, s.month, 0).getDate()
+            const monthEndDate = `${s.year}-${String(s.month).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`
+            const monthName = MONTH_NAMES[s.month - 1] || String(s.month)
+
+            const baseGross = Number(bd?.gross_salary ?? s.gross_salary ?? 0) || 0
+            const extraDayPay = Number(bd?.extra_day_payment || 0) || 0
+            const extraShiftPay = Number(bd?.extra_shift_payment || 0) || 0
+            const grossEarning = baseGross + extraDayPay + extraShiftPay
+
+            const statutoryDed = bd?.statutory_deductions !== undefined
+                ? (Number(bd.statutory_deductions) || 0)
+                : ((Number(bd?.pf_employee || 0) || 0) + (Number(bd?.esi_employee || 0) || 0))
+            const absenceAndOtherDed = bd
+                ? (Number(s.absence_deduction ?? bd.absence_deduction ?? 0) + Number(bd.other_deductions || 0) + statutoryDed)
+                : (Number(s.absence_deduction) || 0)
+            const netEarning = Number(s.net_salary ?? (grossEarning - absenceAndOtherDed)) || 0
+
+            const regularAdvRec = bd?.carry_forward_recovery !== undefined
+                ? Number(bd.advance_recovery || 0)
+                : Number(s.advance_recovery ?? bd?.advance_recovery ?? 0)
+            const cfRec = Number(bd?.carry_forward_recovery || 0)
+            const totalAdvRec = Number(s.advance_recovery ?? bd?.total_advance_recovery ?? (regularAdvRec + cfRec)) || 0
+            const cfGenerated = Number(bd?.carry_forward || 0)
+            const takeHome = Number(s.take_home) || 0
+            const extraDays = Number(bd?.extra_days || 0)
+            const extraShiftEquiv = Number(bd?.extra_shift_equivalent_days || 0)
+
+            const payments = s.payments || []
+            const paidForSlip = payments.reduce((sum, p) => sum + (Number(p.amount) || 0), 0)
+
+            let salaryStatus = 'Unpaid'
+            if (takeHome === 0 && totalAdvRec > 0) {
+                salaryStatus = cfGenerated > 0 ? 'Adjusted + CF' : 'Adjusted via Adv.'
+            } else if (paidForSlip >= takeHome && takeHome > 0) {
+                salaryStatus = 'Paid'
+            } else if (paidForSlip > 0) {
+                salaryStatus = 'Partially Paid'
+            }
+
+            const detailParts = [
+                `P: ${s.total_present_days ?? 0}`,
+                `A: ${s.total_absent_days ?? 0}`,
+                `H: ${s.total_half_days ?? 0}`,
+                `L: ${s.total_leaves ?? 0}`,
+            ]
+            if (extraDays > 0) detailParts.push(`Ex: ${extraDays}`)
+            if (extraShiftEquiv > 0) detailParts.push(`ExSh: ${extraShiftEquiv}`)
+            if (statutoryDed > 0) detailParts.push(`PF/ESI: ₹${statutoryDed.toFixed(0)}`)
+
+            const genDate = s.updated_at || s.created_at
+            const secondaryDate = genDate ? new Date(genDate).toISOString().slice(0, 10) : null
+
+            rawEvents.push({
+                id: `sal-${s.id}`,
+                date: monthEndDate,
+                sortOrder: 2,
+                createdMs: genDate ? new Date(genDate).getTime() : 0,
+                secondaryDate,
+                type: 'salary',
+                title: `${monthName} ${s.year} Salary`,
+                particulars: detailParts.join(', '),
+                month: s.month,
+                year: s.year,
+                grossEarning: Number(grossEarning.toFixed(2)),
+                deduction: Number(absenceAndOtherDed.toFixed(2)),
+                statutoryDeduction: Number(statutoryDed.toFixed(2)),
+                netEarning: Number(netEarning.toFixed(2)),
+                advanceTaken: 0,
+                advanceRecovered: Number(totalAdvRec.toFixed(2)),
+                regularAdvanceRecovered: Number(regularAdvRec.toFixed(2)),
+                carryForwardRecovered: Number(cfRec.toFixed(2)),
+                carryForwardGenerated: Number(cfGenerated.toFixed(2)),
+                takeHome: Number(takeHome.toFixed(2)),
+                paidAmount: 0,
+                statusLabel: salaryStatus,
+                balanceDelta: netEarning,
+            })
+
+            for (const pm of payments) {
+                const paidAmt = Number(pm.amount) || 0
+                if (paidAmt <= 0) continue
+                const modeLabel = (pm.paid_mode || 'paid').replace(/_/g, ' ').toUpperCase()
+                const parts = [
+                    modeLabel,
+                    pm.pay_reference_no ? `Ref: ${pm.pay_reference_no}` : null,
+                    pm.payment_remarks || null,
+                ].filter(Boolean)
+
+                rawEvents.push({
+                    id: `pay-${pm.id}`,
+                    date: pm.pay_date,
+                    sortOrder: 3,
+                    createdMs: pm.created_at ? new Date(pm.created_at).getTime() : 0,
+                    secondaryDate: null,
+                    type: 'payment',
+                    title: `Payment (${monthName.slice(0, 3)} ${s.year})`,
+                    particulars: parts.join(' · '),
+                    month: s.month,
+                    year: s.year,
+                    grossEarning: 0,
+                    deduction: 0,
+                    statutoryDeduction: 0,
+                    netEarning: 0,
+                    advanceTaken: 0,
+                    advanceRecovered: 0,
+                    regularAdvanceRecovered: 0,
+                    carryForwardRecovered: 0,
+                    carryForwardGenerated: 0,
+                    takeHome: 0,
+                    paidAmount: Number(paidAmt.toFixed(2)),
+                    statusLabel: 'Paid',
+                    balanceDelta: -paidAmt,
+                })
+            }
+        }
+
+        rawEvents.sort((a, b) => {
+            if (a.date !== b.date) return a.date.localeCompare(b.date)
+            if (a.sortOrder !== b.sortOrder) return a.sortOrder - b.sortOrder
+            return a.createdMs - b.createdMs
+        })
+
+        const fromDateStr = fromYear && fromMonth
+            ? `${fromYear}-${String(fromMonth).padStart(2, '0')}-01`
+            : null
+        const toDateStr = toYear && toMonth
+            ? `${toYear}-${String(toMonth).padStart(2, '0')}-${String(new Date(toYear, toMonth, 0).getDate()).padStart(2, '0')}`
+            : null
+
+        let running = 0
+        let openingBalance = 0
+        let hasSetOpening = false
+
+        let lifetimeGross = 0
+        let lifetimeDeductions = 0
+        let lifetimeNet = 0
+        let lifetimeAdvances = 0
+        let lifetimePaid = 0
+
+        let periodGross = 0
+        let periodDeductions = 0
+        let periodNet = 0
+        let periodTakeHome = 0
+        let periodAdvances = 0
+        let periodAdvanceRecovered = 0
+        let periodCarryForwardGenerated = 0
+        let periodPaid = 0
+
+        const entries: Array<RawEvent & { runningBalance: number }> = []
+
+        for (const ev of rawEvents) {
+            lifetimeGross += ev.grossEarning
+            lifetimeDeductions += ev.deduction
+            lifetimeNet += ev.netEarning
+            lifetimeAdvances += ev.advanceTaken
+            lifetimePaid += ev.paidAmount
+
+            const beforeFrom = fromDateStr ? ev.date < fromDateStr : false
+            const afterTo = toDateStr ? ev.date > toDateStr : false
+
+            if (!beforeFrom && !hasSetOpening) {
+                openingBalance = Number(running.toFixed(2))
+                hasSetOpening = true
+            }
+
+            running += ev.balanceDelta
+
+            if (!beforeFrom && !afterTo) {
+                periodGross += ev.grossEarning
+                periodDeductions += ev.deduction
+                periodNet += ev.netEarning
+                periodTakeHome += ev.takeHome
+                periodAdvances += ev.advanceTaken
+                periodAdvanceRecovered += ev.advanceRecovered
+                periodCarryForwardGenerated += ev.carryForwardGenerated
+                periodPaid += ev.paidAmount
+
+                entries.push({
+                    ...ev,
+                    runningBalance: Number(running.toFixed(2)),
+                })
+            }
+        }
+
+        if (!hasSetOpening) {
+            openingBalance = Number(running.toFixed(2))
+        }
+
+        const closingBalance = entries.length > 0
+            ? entries[entries.length - 1].runningBalance
+            : openingBalance
+
+        return {
+            entries,
+            summary: {
+                openingBalance,
+                closingBalance,
+                totalGrossEarning: Number(periodGross.toFixed(2)),
+                totalDeductions: Number(periodDeductions.toFixed(2)),
+                totalNetEarning: Number(periodNet.toFixed(2)),
+                totalTakeHome: Number(periodTakeHome.toFixed(2)),
+                totalAdvancesTaken: Number(periodAdvances.toFixed(2)),
+                totalAdvanceRecovered: Number(periodAdvanceRecovered.toFixed(2)),
+                totalCarryForwardGenerated: Number(periodCarryForwardGenerated.toFixed(2)),
+                totalPaid: Number(periodPaid.toFixed(2)),
+                pendingAdvanceBalance: Number(pendingAdvanceBalance.toFixed(2)),
+                lifetimeGross: Number(lifetimeGross.toFixed(2)),
+                lifetimeDeductions: Number(lifetimeDeductions.toFixed(2)),
+                lifetimeNet: Number(lifetimeNet.toFixed(2)),
+                lifetimeAdvances: Number(lifetimeAdvances.toFixed(2)),
+                lifetimePaid: Number(lifetimePaid.toFixed(2)),
+                lifetimeBalance: Number((lifetimeNet - lifetimeAdvances - lifetimePaid).toFixed(2)),
+            }
+        }
+    }
+
+    /** Tenant-safe chronological passbook ledger for a single employee */
+    static async getEmployeePassbookLedger({
+        tenantId,
+        profileId,
+        fromMonth,
+        fromYear,
+        toMonth,
+        toYear,
+    }: {
+        tenantId: string
+        profileId: string
+        fromMonth?: number
+        fromYear?: number
+        toMonth?: number
+        toYear?: number
+    }) {
+        const employee = await db.query.profiles.findFirst({
+            where: and(
+                eq(profiles.id, profileId),
+                eq(profiles.tenant_id, tenantId)
+            ),
+            columns: {
+                id: true,
+                full_name: true,
+                email: true,
+                mobile_no: true,
+                role: true,
+                status: true,
+                avatar_url: true,
+                joining_date: true,
+            },
+            with: {
+                designation: {
+                    columns: { name: true }
+                }
+            }
+        })
+
+        if (!employee) {
+            throw new TRPCError({ code: 'NOT_FOUND', message: 'Staff member not found in this workspace' })
+        }
+
+        const [summaries, advances] = await Promise.all([
+            db.query.monthlyAttendanceSummary.findMany({
+                where: and(
+                    eq(monthlyAttendanceSummary.profile_id, profileId),
+                    eq(monthlyAttendanceSummary.status, 'payslip_generated')
+                ),
+                with: {
+                    payments: {
+                        orderBy: [asc(salaryPayments.pay_date), asc(salaryPayments.created_at)]
+                    }
+                },
+                orderBy: [asc(monthlyAttendanceSummary.year), asc(monthlyAttendanceSummary.month)],
+            }),
+            db.query.employeeAdvances.findMany({
+                where: eq(employeeAdvances.profile_id, profileId),
+                orderBy: [asc(employeeAdvances.date), asc(employeeAdvances.created_at)],
+            }),
+        ])
+
+        const ledger = this.buildPassbookLedger({
+            summaries,
+            advances,
+            fromMonth,
+            fromYear,
+            toMonth,
+            toYear,
+        })
+
+        return {
+            employee: {
+                id: employee.id,
+                full_name: employee.full_name,
+                email: employee.email,
+                mobile_no: employee.mobile_no,
+                role: employee.role,
+                status: employee.status,
+                avatar_url: employee.avatar_url,
+                joining_date: employee.joining_date || null,
+                designation_name: employee.designation?.name || null,
+            },
+            ...ledger,
+        }
+    }
+
     /** Get salary passbook/paybook for an employee (self-service) */
-    static async getMyPaybook(profileId: string) {
+    static async getMyPaybook(
+        profileId: string,
+        options?: {
+            tenantId: string
+            fromMonth?: number
+            fromYear?: number
+            toMonth?: number
+            toYear?: number
+        }
+    ) {
         if (!(await SalaryService.isPayslipAccessible(profileId))) {
             throw new TRPCError({
                 code: 'FORBIDDEN',
@@ -2197,23 +2838,37 @@ export class SalaryService {
             })
         }
 
-        const summaries = await db.query.monthlyAttendanceSummary.findMany({
-            where: and(
-                eq(monthlyAttendanceSummary.profile_id, profileId),
-                eq(monthlyAttendanceSummary.status, 'payslip_generated')
-            ),
-            with: {
-                payments: {
-                    orderBy: [desc(salaryPayments.pay_date), desc(salaryPayments.created_at)]
-                }
-            },
-            orderBy: [
-                desc(monthlyAttendanceSummary.year),
-                desc(monthlyAttendanceSummary.month)
-            ],
-        })
+        if (options?.tenantId) {
+            return await this.getEmployeePassbookLedger({
+                tenantId: options.tenantId,
+                profileId,
+                fromMonth: options.fromMonth,
+                fromYear: options.fromYear,
+                toMonth: options.toMonth,
+                toYear: options.toYear,
+            })
+        }
 
-        return summaries
+        const [summaries, advances] = await Promise.all([
+            db.query.monthlyAttendanceSummary.findMany({
+                where: and(
+                    eq(monthlyAttendanceSummary.profile_id, profileId),
+                    eq(monthlyAttendanceSummary.status, 'payslip_generated')
+                ),
+                with: {
+                    payments: {
+                        orderBy: [asc(salaryPayments.pay_date), asc(salaryPayments.created_at)]
+                    }
+                },
+                orderBy: [asc(monthlyAttendanceSummary.year), asc(monthlyAttendanceSummary.month)],
+            }),
+            db.query.employeeAdvances.findMany({
+                where: eq(employeeAdvances.profile_id, profileId),
+                orderBy: [asc(employeeAdvances.date), asc(employeeAdvances.created_at)],
+            }),
+        ])
+
+        return this.buildPassbookLedger({ summaries, advances })
     }
 
     // ==========================================

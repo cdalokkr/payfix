@@ -228,7 +228,8 @@ async function alignCanonicalTenantSchema(
             ADD COLUMN IF NOT EXISTS "face_embedding_pipeline_version" text,
             ADD COLUMN IF NOT EXISTS "face_quality_score" real,
             ADD COLUMN IF NOT EXISTS "face_enrolled_at" timestamp with time zone,
-            ADD COLUMN IF NOT EXISTS "face_photo_url" text;
+            ADD COLUMN IF NOT EXISTS "face_photo_url" text,
+            ADD COLUMN IF NOT EXISTS "joining_date" date;
 
         ALTER TABLE IF EXISTS ${sql.raw(schemaName)}.profile_photo_requests
             ADD COLUMN IF NOT EXISTS "pending_photo_url" text,
