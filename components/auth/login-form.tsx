@@ -170,7 +170,7 @@ export function LoginForm() {
             redirectPath = '/setup-password'
           }
         }
-        if (safeReturnPath && !(data as any).redirectTo) redirectPath = safeReturnPath
+        if (safeReturnPath && !(data as any).redirectTo && !(data as any).mustChangePassword && !data.profile?.must_change_password) redirectPath = safeReturnPath
         
         const toastDescription = (data as any).redirectTo === '/setup' 
           ? `Setting up your workspace...` 
@@ -288,7 +288,7 @@ export function LoginForm() {
           redirectPath = '/setup-password'
         }
       }
-      if (safeReturnPath && !(data as any).redirectTo) redirectPath = safeReturnPath
+      if (safeReturnPath && !(data as any).redirectTo && !(data as any).mustChangePassword && !data.profile?.must_change_password) redirectPath = safeReturnPath
 
       console.log('[LoginForm] Executing fresh clean transition to:', redirectPath)
       if (typeof window !== 'undefined') {

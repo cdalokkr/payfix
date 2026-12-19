@@ -199,6 +199,18 @@ export function DashboardLayout({
     isInitializing: profileLoading
   }), [profile, profileLoading, storedProfile]);
 
+  // Do not flash dashboard UI while redirecting a user who must change their temporary password
+  if (profile?.must_change_password) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-background p-6">
+        <div className="text-center space-y-2">
+          <h2 className="text-lg font-semibold">Password Setup Required</h2>
+          <p className="text-sm text-muted-foreground">Redirecting you to set your new password...</p>
+        </div>
+      </div>
+    )
+  }
+
   // Do not render a role-specific sidebar until the authenticated profile is known.
   // Falling back to employee here causes a visible menu flash for privileged users.
   if (!displayRole && isDashboardRoute && !isLoggingOut) {

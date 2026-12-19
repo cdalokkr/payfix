@@ -17,4 +17,8 @@ export function useProfile() {
     return context
 }
 
+export function useOptionalProfile() {
+    return useContext(ProfileContext)
+}
+
 export const ProfileProvider = ProfileContext.Provider

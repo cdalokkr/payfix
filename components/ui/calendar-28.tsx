@@ -26,6 +26,7 @@ interface DatePickerDDMMYYYYProps {
   maxAge?: number
   asOnDate?: Date
   defaultAge?: number
+  endMonth?: Date
 }
 
 function formatDateDDMMYYYY(date: Date | undefined) {
@@ -90,7 +91,8 @@ export function Calendar28({
   minAge,
   maxAge,
   asOnDate,
-  defaultAge = 18
+  defaultAge = 18,
+  endMonth,
 }: DatePickerDDMMYYYYProps) {
   const [open, setOpen] = React.useState(false)
   const [date, setDate] = React.useState<Date | undefined>(undefined)
@@ -276,6 +278,7 @@ export function Calendar28({
           <PopoverTrigger asChild>
             <Button
               id={`${id}-picker`}
+              type="button"
               variant="ghost"
               className="absolute top-1/2 right-2 size-6 -translate-y-1/2"
               disabled={disabled}
@@ -295,7 +298,7 @@ export function Calendar28({
               selected={date}
               captionLayout="dropdown"
               startMonth={new Date(1900, 0)}
-              endMonth={new Date(new Date().getFullYear(), 11)}
+              endMonth={endMonth ?? new Date(new Date().getFullYear(), 11)}
               month={month}
               onMonthChange={setMonth}
               onSelect={handleDateSelect}

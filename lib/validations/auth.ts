@@ -141,7 +141,6 @@ const optionalJoiningDateSchema = z
 
 export const createUserSchema = z.object({
   email: z.string().email('Invalid email address').optional().or(z.literal('')),
-  password: passwordValidation,
   firstName: z.string().min(1, 'First name is required').max(50, 'First name too long'),
   middleName: z.string().max(50, 'Middle name too long').optional().or(z.literal('')),
   lastName: z.string().min(1, 'Last name is required').max(50, 'Last name too long'),
@@ -168,10 +167,6 @@ export const createUserSchema = z.object({
     message: 'Sex is required'
   }),
   joiningDate: optionalJoiningDateSchema,
-  confirmPassword: z.string().min(1, 'Please confirm your password'),
-}).refine((data) => data.password === data.confirmPassword, {
-  message: "Passwords don't match",
-  path: ["confirmPassword"],
 })
 
 export type CreateUserInput = z.infer<typeof createUserSchema>

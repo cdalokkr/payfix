@@ -19,6 +19,7 @@ export const obsoleteVersions = [
 
 export const approvedPublicSecurityMigrations = [
   '20261006111430_restrict_public_biometric_raw_logs.sql',
+  '20261219120000_add_must_change_password_and_modules_to_profile_rpcs.sql',
 ];
 
 const approvedTenantRegistryReference =

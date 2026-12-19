@@ -13,6 +13,11 @@ import {
     isTenantHealthDiagnosticPath,
     isTenantHealthOperator,
 } from '@/lib/auth/tenant-health-policy'
+import {
+    getCachedProxyProfile,
+    setCachedProxyProfile,
+    invalidateProxyProfileCache,
+} from '@/lib/auth/proxy-cache'
 
 // ============================================
 // Role to Dashboard Path Mapping
@@ -29,13 +34,6 @@ function roleToDashboardPath(role: string): string {
     }
 }
 
-// In-memory proxy profile cache to eliminate 1.5-2s repeated cross-schema queries
-interface CachedProxyProfile {
-    profile: any;
-    tenant: TenantMetadata | null;
-    expiresAt: number;
-}
-const proxyProfileCache = new Map<string, CachedProxyProfile>();
 const PROXY_PROFILE_CACHE_TTL = 5 * 60 * 1000; // 5 minutes cache to eliminate 1.5s cross-schema RPC re-query during navigation
 
 // ============================================
@@ -302,7 +300,9 @@ export async function proxy(request: NextRequest) {
     const isModeratorRoute = pathname.startsWith('/moderator')
     const isEmployeeRoute = pathname.startsWith('/employee')
     const isSetupRoute = pathname === '/setup'
+    const isSetupPasswordRoute = pathname === '/setup-password'
     const isProtectedRoute = isSuperAdminRoute || isAdminRoute || isModeratorRoute || isEmployeeRoute || isSetupRoute
+    const isMobileRoute = pathname.startsWith('/mobile')
 
     const isLoginRoute = pathname === '/login'
     const isDeactiveAccountRoute = pathname === '/deactive-account'
@@ -355,9 +355,15 @@ export async function proxy(request: NextRequest) {
         user = authData?.user || null
 
         if (user) {
-            // Check in-memory cache first to avoid 1.5-2s repeated cross-schema queries
-            const cached = proxyProfileCache.get(user.id);
-            if (cached && Date.now() < cached.expiresAt) {
+            // Check in-memory cache first to avoid 1.5-2s repeated cross-schema queries.
+            // If user_metadata explicitly cleared must_change_password while cached profile
+            // still has it true, bypass cache so we re-read the updated DB row immediately.
+            const cached = getCachedProxyProfile(user.id);
+            const staleMustChangeFlag = Boolean(
+                cached?.profile?.must_change_password &&
+                user.user_metadata?.must_change_password === false
+            );
+            if (cached && !staleMustChangeFlag) {
                 profile = cached.profile;
                 if (cached.tenant) {
                     tenant = cached.tenant;
@@ -478,11 +484,10 @@ export async function proxy(request: NextRequest) {
                 } : null)
 
                 if (profile) {
-                    proxyProfileCache.set(user.id, {
+                    setCachedProxyProfile(user.id, {
                         profile,
                         tenant,
-                        expiresAt: Date.now() + PROXY_PROFILE_CACHE_TTL
-                    });
+                    }, PROXY_PROFILE_CACHE_TTL);
                 }
 
                 if (process.env.NODE_ENV === 'development') {
@@ -526,7 +531,7 @@ export async function proxy(request: NextRequest) {
         //   (tenant.slug !== cookieTenant), the profile was found elsewhere via cross-schema scan
         if (pathname.includes('auth.logout')) {
             if (user?.id) {
-                proxyProfileCache.delete(user.id);
+                invalidateProxyProfileCache(user.id);
             }
             response.cookies.delete('tenant_fallback');
         } else if (profile?.tenant_slug && profile.tenant_slug !== 'primary') {
@@ -563,9 +568,53 @@ export async function proxy(request: NextRequest) {
         )
     }
 
-    // Redirect to login if not authenticated on a protected route
-    if (!user && isProtectedRoute) {
+    // Redirect to login if not authenticated on a protected or setup-password route
+    if (!user && (isProtectedRoute || isSetupPasswordRoute)) {
         return redirectWithCookies('/login')
+    }
+
+    // Strict first-login password setup gate:
+    // Until must_change_password is cleared in BOTH auth user_metadata and profile,
+    // users cannot access any dashboard (/admin, /moderator, /employee, /superadmin, /mobile, /setup).
+    const mustChangePassword = Boolean(
+        user?.user_metadata?.must_change_password || profile?.must_change_password
+    )
+
+    if (user && mustChangePassword) {
+        if (profile?.status === 'deactive') {
+            if (!isDeactiveAccountRoute) {
+                return redirectWithCookies('/deactive-account')
+            }
+            return addSecurityHeaders(response, request)
+        }
+        if (isLoginRoute || isProtectedRoute || isMobileRoute) {
+            return redirectWithCookies('/setup-password')
+        }
+        if (isSetupPasswordRoute) {
+            return addSecurityHeaders(response, request)
+        }
+    }
+
+    if (user && !mustChangePassword && isSetupPasswordRoute) {
+        if (!profile) {
+            return redirectWithCookies('/login')
+        }
+        if (profile.role === 'employee') {
+            const userAgent = request.headers.get('user-agent') || ''
+            const isMobile = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini|Mobile|mobile/i.test(userAgent)
+            const isStandalonePwa = request.cookies.get('pwa_standalone')?.value === 'true'
+            const paramDesktop = request.nextUrl.searchParams.get('desktop')
+            const cookieDesktop = request.cookies.get('desktop_mode')?.value
+            const wantsDesktop = !isStandalonePwa && (paramDesktop === 'true' || (paramDesktop !== 'false' && cookieDesktop === 'true'))
+            if (isMobile && !wantsDesktop) {
+                return redirectWithCookies('/mobile')
+            }
+            return redirectWithCookies('/employee')
+        }
+        if (profile.role === 'moderator' && request.cookies.get('pwa_standalone')?.value === 'true') {
+            return redirectWithCookies('/mobile')
+        }
+        return redirectWithCookies(roleToDashboardPath(profile.role))
     }
 
     // Redirect authenticated users from login page to their dashboard
@@ -644,7 +693,6 @@ export async function proxy(request: NextRequest) {
     }
 
     // Also handle /mobile route auth and role-based redirects
-    const isMobileRoute = pathname.startsWith('/mobile')
     if (!user && isMobileRoute) {
         console.warn(`[PROXY-AUTH] Redirecting unauthenticated request on mobile route ${pathname} to /login`)
         return redirectWithCookies('/login')

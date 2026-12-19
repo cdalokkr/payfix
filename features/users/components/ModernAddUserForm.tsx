@@ -14,6 +14,7 @@ import { cn } from "@/lib/utils"
 import { useDashboardPrefetch } from "@/hooks/use-dashboard-prefetch"
 import { broadcastCacheInvalidation } from "@/lib/prefetch-status"
 import { getEventBroadcaster } from "@/lib/events/event-broadcaster"
+import { DEFAULT_EMPLOYEE_MODULES, normalizeAllowedModules } from "@/lib/auth/modules"
 
 // Helper to validate sex field
 const getValidSex = (sex: string | undefined | null): "male" | "female" | "" => {
@@ -199,7 +200,10 @@ export function ModernAddUserForm({
     departmentId: editingUser?.department_id || "",
     designationId: editingUser?.designation_id || "",
     biometricDeviceId: (editingUser as any)?.biometricDeviceId || (editingUser as any)?.biometric_device_user_id || "",
-    allowedModules: editingUser?.allowed_modules || [],
+    allowedModules:
+      editingUser?.allowed_modules === null || editingUser?.allowed_modules === undefined
+        ? [...DEFAULT_EMPLOYEE_MODULES]
+        : normalizeAllowedModules(editingUser.allowed_modules),
   } : {
     firstName: "",
     middleName: "",
@@ -215,7 +219,7 @@ export function ModernAddUserForm({
     departmentId: "",
     designationId: "",
     biometricDeviceId: "",
-    allowedModules: [],
+    allowedModules: [...DEFAULT_EMPLOYEE_MODULES],
   }
 
   const form = useForm<UserFormValues>({
@@ -252,7 +256,10 @@ export function ModernAddUserForm({
         departmentId: editingUser?.department_id || "",
         designationId: editingUser?.designation_id || "",
         biometricDeviceId: (editingUser as any)?.biometricDeviceId || (editingUser as any)?.biometric_device_user_id || "",
-        allowedModules: editingUser?.allowed_modules || [],
+        allowedModules:
+          editingUser?.allowed_modules === null || editingUser?.allowed_modules === undefined
+            ? [...DEFAULT_EMPLOYEE_MODULES]
+            : normalizeAllowedModules(editingUser.allowed_modules),
         password: "",
         confirmPassword: ""
       })
@@ -621,7 +628,7 @@ export function ModernAddUserForm({
             designationId: (data.designationId as string) || null,
             biometricDeviceId: (data.biometricDeviceId as string) || null,
             joiningDate: data.joiningDate?.trim() || null,
-            allowedModules: data.role === 'employee' ? data.allowedModules : [],
+            allowedModules: data.role === 'employee' ? normalizeAllowedModules(data.allowedModules) : [],
           })
         }
 
@@ -632,8 +639,6 @@ export function ModernAddUserForm({
           middleName: data.middleName ?? '',
           lastName: data.lastName,
           email: data.email || undefined,
-          password: data.password!,
-          confirmPassword: data.confirmPassword!,
           mobileNo: data.mobileNo ?? '',
           dateOfBirth: data.dateOfBirth,
           sex: data.sex as "male" | "female",
@@ -642,7 +647,7 @@ export function ModernAddUserForm({
           designationId: (data.designationId as string) || undefined,
           biometricDeviceId: (data.biometricDeviceId as string) || undefined,
           joiningDate: data.joiningDate?.trim() || null,
-          allowedModules: data.role === 'employee' ? (data.allowedModules as any) : [],
+          allowedModules: data.role === 'employee' ? normalizeAllowedModules(data.allowedModules) : [],
         }
         await createUserMutation.mutateAsync(createData)
       }

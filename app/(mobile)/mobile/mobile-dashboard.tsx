@@ -50,6 +50,7 @@ import { isDefaultAvatar } from "@/lib/utils/avatar-helper"
 import { FaceApiBrowserService } from "@/lib/services/faceapi-browser.service"
 import { prewarmBiometricCamera, prewarmBiometricService } from "@/lib/biometric-camera-prewarm"
 import { useMobileCameraTransition } from "../mobile-camera-transition"
+import { hasModuleAccess } from "@/lib/auth/modules"
 
 function getHardwareAccelerationInfo(): { backend: string; isGpu: boolean } {
     if (typeof window === 'undefined') return { backend: 'CPU', isGpu: false };
@@ -91,6 +92,7 @@ interface MobileDashboardProps {
         sex: string | null
         avatar_status: string | null
         role: string
+        allowed_modules?: string[] | null
     }
     todayAttendance: {
         id: string
@@ -122,12 +124,12 @@ const itemVars = {
 }
 
 const quickActions = [
-    { label: "Leaves", icon: IconCalendarEvent, href: "/mobile/leaves", color: "bg-purple-500/10 text-purple-600" },
-    { label: "Advances", icon: IndianRupee, href: "/mobile/advances", color: "bg-emerald-500/10 text-emerald-600" },
-    { label: "Pay Slips", icon: Receipt, href: "/mobile/payslip", color: "bg-orange-500/10 text-orange-600" },
-    { label: "My Tickets", icon: TicketCheck, href: "/mobile/tickets", color: "bg-cyan-500/10 text-cyan-600" },
-    { label: "History", icon: IconHistory, href: "/mobile/history", color: "bg-blue-500/10 text-blue-600" },
-    { label: "Settings", icon: IconSettings, href: "/mobile/profile", color: "bg-slate-500/10 text-slate-600" },
+    { label: "Leaves", icon: IconCalendarEvent, href: "/mobile/leaves", color: "bg-purple-500/10 text-purple-600", moduleId: "leaves" },
+    { label: "Advances", icon: IndianRupee, href: "/mobile/advances", color: "bg-emerald-500/10 text-emerald-600", moduleId: "salary" },
+    { label: "Pay Slips", icon: Receipt, href: "/mobile/payslip", color: "bg-orange-500/10 text-orange-600", moduleId: "salary" },
+    { label: "My Tickets", icon: TicketCheck, href: "/mobile/tickets", color: "bg-cyan-500/10 text-cyan-600", moduleId: "tickets" },
+    { label: "History", icon: IconHistory, href: "/mobile/history", color: "bg-blue-500/10 text-blue-600", moduleId: "attendance" },
+    { label: "Settings", icon: IconSettings, href: "/mobile/profile", color: "bg-slate-500/10 text-slate-600", moduleId: "profile" },
 ]
 
 export function MobileDashboard({ profile, todayAttendance: initialAttendance, isPwaServer }: MobileDashboardProps) {
@@ -144,6 +146,9 @@ export function MobileDashboard({ profile, todayAttendance: initialAttendance, i
 
     const filteredQuickActions = useMemo(() => {
         return quickActions.filter(action => {
+            if (!hasModuleAccess(profile, action.moduleId)) {
+                return false
+            }
             if (action.href === '/mobile/payslip') {
                 if (payslipAccess && payslipAccess.isAccessible === false) {
                     return false
@@ -151,7 +156,7 @@ export function MobileDashboard({ profile, todayAttendance: initialAttendance, i
             }
             return true
         })
-    }, [payslipAccess])
+    }, [payslipAccess, profile])
     useEffect(() => {
         // Warm backend verifier + lightweight local 549KB detector cleanly after mount (zero 160MB ONNX/MediaPipe stall)
         prewarmBiometricService()
