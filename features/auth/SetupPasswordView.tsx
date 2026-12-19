@@ -13,10 +13,12 @@ import {
     AlertCircle, 
     ShieldCheck, 
     ArrowRight,
-    Loader2
+    Loader2,
+    LogOut
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { DEFAULT_USER_PASSWORD } from "@/lib/auth/constants"
 
 export function SetupPasswordView() {
     const [newPassword, setNewPassword] = useState("")
@@ -25,14 +27,33 @@ export function SetupPasswordView() {
     const [showConfirmPassword, setShowConfirmPassword] = useState(false)
     const [errorMessage, setErrorMessage] = useState<string | null>(null)
     const router = useRouter()
+    const utils = trpc.useUtils()
 
     const { data: profile } = trpc.profile.get.useQuery(undefined, {
         staleTime: 60000,
     })
 
+    const logoutMutation = trpc.auth.logout.useMutation({
+        onSettled: () => {
+            try {
+                localStorage.removeItem('userProfile')
+            } catch {
+                // Ignore storage errors
+            }
+            window.location.replace('/login')
+        },
+    })
+
     const setupMutation = trpc.auth.setupInitialPassword.useMutation({
-        onSuccess: () => {
+        onSuccess: async () => {
             toast.success("Password updated successfully! Redirecting to your dashboard...")
+
+            try {
+                localStorage.removeItem('userProfile')
+                await utils.profile.get.invalidate()
+            } catch {
+                // Non-critical cache cleanup
+            }
             
             // Determine role dashboard
             const isMobileDevice = typeof window !== 'undefined' && /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini|Mobile|mobile/i.test(navigator.userAgent)
@@ -73,7 +94,7 @@ export function SetupPasswordView() {
             return
         }
 
-        if (newPassword === '#User@1234$') {
+        if (newPassword === DEFAULT_USER_PASSWORD) {
             setErrorMessage("You cannot reuse the default temporary password. Please choose a new password.")
             return
         }
@@ -184,7 +205,7 @@ export function SetupPasswordView() {
                         {/* Submit Button */}
                         <Button
                             type="submit"
-                            disabled={setupMutation.isPending || newPassword.length < 8 || newPassword !== confirmPassword}
+                            disabled={setupMutation.isPending || newPassword.length < 8 || newPassword !== confirmPassword || newPassword === DEFAULT_USER_PASSWORD}
                             className="w-full h-10 rounded-xl font-bold text-xs gap-2 bg-primary hover:bg-primary/90 text-white shadow-md shadow-primary/20"
                         >
                             {setupMutation.isPending ? (
@@ -198,6 +219,17 @@ export function SetupPasswordView() {
                                     <ArrowRight className="h-4 w-4" />
                                 </>
                             )}
+                        </Button>
+
+                        <Button
+                            type="button"
+                            variant="ghost"
+                            disabled={logoutMutation.isPending || setupMutation.isPending}
+                            onClick={() => logoutMutation.mutate()}
+                            className="w-full h-9 rounded-xl text-xs text-muted-foreground hover:text-foreground gap-1.5"
+                        >
+                            <LogOut className="h-3.5 w-3.5" />
+                            <span>{logoutMutation.isPending ? "Signing out..." : "Sign out"}</span>
                         </Button>
                     </form>
                 </div>

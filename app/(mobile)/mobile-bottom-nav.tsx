@@ -5,27 +5,33 @@ import Link from "next/link"
 import { Home as IconHome, ClipboardCheck as IconChecklist, User2 as IconUser, TicketCheck as IconTicket } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { m } from "framer-motion"
+import { hasModuleAccess, type ModuleAccessProfile } from "@/lib/auth/modules"
 
 const navItems = [
     {
         href: "/mobile",
         icon: IconHome,
         label: "Home",
+        moduleId: "dashboard",
     },
     {
         href: "/mobile/tickets",
         icon: IconTicket,
         label: "Tickets",
+        moduleId: "tickets",
     },
     {
         href: "/mobile/profile",
         icon: IconUser,
         label: "Profile",
+        moduleId: "profile",
     },
 ]
 
-export function MobileBottomNav() {
+export function MobileBottomNav({ profile }: { profile?: ModuleAccessProfile | null }) {
     const pathname = usePathname()
+    const visibleItems = profile ? navItems.filter((item) => hasModuleAccess(profile, item.moduleId)) : navItems
+    if (visibleItems.length === 0) return null
 
     return (
         <nav className="fixed bottom-0 left-0 right-0 z-50">
@@ -37,7 +43,7 @@ export function MobileBottomNav() {
 
             {/* Nav content */}
             <div className="relative max-w-md mx-auto flex justify-around items-end h-16 px-6 pb-[env(safe-area-inset-bottom)]">
-                {navItems.map((item) => {
+                {visibleItems.map((item) => {
                     const isActive = pathname === item.href
                     const Icon = item.icon
 

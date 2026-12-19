@@ -8,6 +8,7 @@ import { PermissionGuard } from '@/features/mobile/PermissionGuard'
 import { OfflineBanner } from '@/components/ui/offline-banner'
 import { BiometricCameraPrewarm } from '@/features/mobile/biometric-camera-prewarm'
 import { MobileCameraTransitionProvider } from './mobile-camera-transition'
+import { EmployeeModuleGuard } from '@/components/dashboard/employee-module-guard'
 
 export default async function MobileLayout({
     children,
@@ -40,6 +41,10 @@ export default async function MobileLayout({
         redirect('/deactive-account')
     }
 
+    if (Boolean((user.user_metadata as any)?.must_change_password || profile.must_change_password)) {
+        redirect('/setup-password')
+    }
+
     return (
         <MobileCameraTransitionProvider>
             <div className="min-h-screen bg-gradient-to-b from-slate-50 to-slate-100 dark:from-slate-950 dark:to-slate-900">
@@ -57,12 +62,14 @@ export default async function MobileLayout({
                 {/* Main Content with padding for header and bottom nav */}
                 <main className="max-w-md mx-auto px-4 pt-20 pb-24 min-h-screen">
                     <PermissionGuard isPwaServer={isPwa}>
-                        {children}
+                        <EmployeeModuleGuard mode="mobile" serverProfile={profile}>
+                            {children}
+                        </EmployeeModuleGuard>
                     </PermissionGuard>
                 </main>
 
                 {/* Bottom Navigation */}
-                <MobileBottomNav />
+                <MobileBottomNav profile={profile} />
             </div>
         </MobileCameraTransitionProvider>
     )

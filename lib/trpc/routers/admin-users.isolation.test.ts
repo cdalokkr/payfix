@@ -186,8 +186,6 @@ describe('admin user tenant isolation', () => {
 
     const result = await caller.createUser({
       email: 'staff@acme.example',
-      password: 'Password@123',
-      confirmPassword: 'Password@123',
       firstName: 'Staff',
       lastName: 'Member',
       mobileNo: '9876543210',
@@ -199,11 +197,12 @@ describe('admin user tenant isolation', () => {
 
     expect(mockCreateUser).toHaveBeenCalledWith({
       email: 'staff@acme.example',
-      password: 'Password@123',
+      password: '#User@1234$',
       email_confirm: true,
       user_metadata: {
         full_name: 'Staff Member',
         status: 'active',
+        must_change_password: true,
       },
     })
     expect(result).toBeDefined()
@@ -221,8 +220,6 @@ describe('admin user tenant isolation', () => {
 
     await expect(caller.createUser({
       email: 'existing@acme.example',
-      password: 'Password@123',
-      confirmPassword: 'Password@123',
       firstName: 'Existing',
       lastName: 'Member',
       mobileNo: '9876543210',
@@ -256,8 +253,6 @@ describe('admin user tenant isolation', () => {
 
     await expect(caller.createUser({
       email: 'fail@acme.example',
-      password: 'Password@123',
-      confirmPassword: 'Password@123',
       firstName: 'Fail',
       lastName: 'Insert',
       mobileNo: '9876543210',

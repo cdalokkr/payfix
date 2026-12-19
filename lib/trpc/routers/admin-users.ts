@@ -8,6 +8,9 @@ import { Profile, Module } from '../../../types'
 import { formatActivityDescription, ChangedField } from '@/lib/utils/activity-logger'
 import { getDefaultAvatarUrl, isDefaultAvatar } from '@/lib/utils/avatar-helper'
 import { invalidateUserSession } from '@/lib/auth/optimized-context'
+import { invalidateProxyProfileCache } from '@/lib/auth/proxy-cache'
+import { DEFAULT_USER_PASSWORD } from '@/lib/auth/constants'
+import { DEFAULT_EMPLOYEE_MODULES, normalizeAllowedModules } from '@/lib/auth/modules'
 import { masterDb } from '@/lib/db/master-connection'
 import { tenants, tenantPlans } from '@/lib/db/master-schema'
 import { TRPCError } from '@trpc/server'
@@ -378,7 +381,10 @@ export const adminUsersRouter = router({
         role: input.role,
         department_id: input.departmentId ?? null,
         designation_id: input.designationId ?? null,
-        allowed_modules: input.allowedModules,
+        allowed_modules:
+          input.role === 'employee'
+            ? (input.allowedModules !== undefined ? normalizeAllowedModules(input.allowedModules) : undefined)
+            : [],
         full_name: fullName,
         updated_at: new Date(),
       }
@@ -425,6 +431,7 @@ export const adminUsersRouter = router({
       })
 
       invalidateUserSession(input.userId)
+      invalidateProxyProfileCache(input.userId)
       return data
     }),
 
@@ -698,11 +705,12 @@ export const adminUsersRouter = router({
       const supabaseAdmin = createSupabaseAdminClient()
       const { data: authData, error: authError } = await supabaseAdmin.auth.admin.createUser({
         email: normalizedEmail,
-        password: input.password,
+        password: DEFAULT_USER_PASSWORD,
         email_confirm: true,
         user_metadata: {
           full_name: fullName,
           status: 'active',
+          must_change_password: true,
         },
       })
 
@@ -744,9 +752,15 @@ export const adminUsersRouter = router({
           role: input.role,
           department_id: input.departmentId || null,
           designation_id: input.designationId || null,
-          allowed_modules: input.allowedModules,
+          allowed_modules:
+            input.role === 'employee'
+              ? (input.allowedModules !== undefined
+                  ? normalizeAllowedModules(input.allowedModules)
+                  : [...DEFAULT_EMPLOYEE_MODULES])
+              : [],
           avatar_url: getDefaultAvatarUrl(input.sex),
           status: 'active',
+          must_change_password: true,
         }).returning()
 
         profileData = inserted
@@ -908,7 +922,7 @@ export const adminUsersRouter = router({
       }
 
       const supabaseAdmin = createSupabaseAdminClient()
-      const DEFAULT_PASSWORD = '#User@1234$'
+      const DEFAULT_PASSWORD = DEFAULT_USER_PASSWORD
 
       // Fetch existing mobiles and emails in this tenant to fast-validate
       const existingProfiles = await ctx.db.query.profiles.findMany({

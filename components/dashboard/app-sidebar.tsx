@@ -4,8 +4,9 @@ import * as React from "react"
 import { usePathname } from "next/navigation"
 import { GalleryVerticalEnd } from "lucide-react"
 
-import { UserRole, Profile, Module } from "@/types"
+import { UserRole, Profile } from "@/types"
 import { adminNavItems, moderatorNavItems, employeeNavItems, superAdminNavItems, NavGroup } from "./nav-items"
+import { filterEmployeeNavGroups } from "@/lib/auth/modules"
 import { NavMain } from "@/components/nav-main"
 import { NavUser } from "@/components/nav-user"
 import { TenantLogo } from "@/components/brand/TenantLogo"
@@ -53,8 +54,7 @@ export function AppSidebar({ role, tenants, defaultTenant, tenantLogo, onTenantS
   } else if (role === "moderator") {
     navGroups = moderatorNavItems
   } else if (role === "employee") {
-    // Grant access to all employee dashboard navigation items
-    navGroups = employeeNavItems
+    navGroups = filterEmployeeNavGroups(employeeNavItems, user)
   } else {
     navGroups = moderatorNavItems
   }

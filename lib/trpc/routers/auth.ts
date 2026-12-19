@@ -10,6 +10,8 @@ import { z } from 'zod'
 import { profiles, activities, designations, attendance } from '@/lib/db/schema'
 import { eq, and, desc, count } from 'drizzle-orm'
 import { performLogout, preSeedSessionCache, invalidateUserSession } from '@/lib/auth/optimized-context'
+import { invalidateProxyProfileCache } from '@/lib/auth/proxy-cache'
+import { DEFAULT_USER_PASSWORD } from '@/lib/auth/constants'
 import { formatActivityDescription } from '@/lib/utils/activity-logger'
 import { queryManager } from '@/lib/db/optimized-query-manager'
 import { createClient } from '@supabase/supabase-js'
@@ -1193,6 +1195,13 @@ export const authRouter = router({
         })
       }
 
+      if (input.newPassword === DEFAULT_USER_PASSWORD) {
+        throw new TRPCError({
+          code: 'BAD_REQUEST',
+          message: 'You cannot reuse the default temporary password. Please choose a new password.',
+        })
+      }
+
       // Update Supabase auth password and clear must_change_password in user metadata
       const { error: updateError } = await ctx.supabase.auth.updateUser({
         password: input.newPassword,
@@ -1206,7 +1215,12 @@ export const authRouter = router({
         })
       }
 
-      // Update must_change_password = false in profiles table
+      // Update must_change_password = false in profiles table.
+      // Fail loudly so auth user_metadata and profiles never silently diverge.
+      const whereClause = ctx.tenant?.trusted && ctx.tenant.tenantId
+        ? and(eq(profiles.id, ctx.user.id), eq(profiles.tenant_id, ctx.tenant.tenantId))
+        : eq(profiles.id, ctx.user.id)
+
       try {
         await ctx.db
           .update(profiles)
@@ -1214,13 +1228,26 @@ export const authRouter = router({
             must_change_password: false,
             updated_at: new Date()
           })
-          .where(eq(profiles.id, ctx.user.id))
+          .where(whereClause)
       } catch (dbErr) {
         console.error('[SetupInitialPassword] Failed to update profile flag:', dbErr)
+        // Best-effort revert metadata flag so state stays consistent for retry
+        try {
+          await ctx.supabase.auth.updateUser({
+            data: { must_change_password: true }
+          })
+        } catch (revertErr) {
+          console.error('[SetupInitialPassword] Failed to revert metadata flag:', revertErr)
+        }
+        throw new TRPCError({
+          code: 'INTERNAL_SERVER_ERROR',
+          message: 'Failed to finalize password setup. Please try again.',
+        })
       }
 
-      // Invalidate user session cache
+      // Invalidate both session and proxy profile caches immediately
       invalidateUserSession(ctx.user.id)
+      invalidateProxyProfileCache(ctx.user.id)
 
       // Log activity
       const logActivity = async () => {

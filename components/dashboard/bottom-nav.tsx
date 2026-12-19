@@ -5,9 +5,12 @@ import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { LayoutDashboard, CalendarCheck, Banknote, UserCog, Users, Building2, MessageSquareWarning } from "lucide-react"
 import { cn } from "@/lib/utils"
+import { useProfile } from "@/lib/context/profile-context"
+import { hasModuleAccess } from "@/lib/auth/modules"
 
 export function BottomNav() {
     const pathname = usePathname()
+    const { profile } = useProfile()
 
     const isEmployee = pathname.startsWith('/employee')
     const isAdmin = pathname.startsWith('/admin')
@@ -19,11 +22,11 @@ export function BottomNav() {
     const getItems = () => {
         if (isEmployee) {
             return [
-                { title: "Home", href: "/employee", icon: LayoutDashboard },
-                { title: "Attendance", href: "/employee/attendance-history", icon: CalendarCheck },
-                { title: "Payroll", href: "/employee/payroll/leaves", icon: Banknote },
-                { title: "Profile", href: "/employee/profile", icon: UserCog },
-            ]
+                { title: "Home", href: "/employee", icon: LayoutDashboard, moduleId: "dashboard" },
+                { title: "Attendance", href: "/employee/attendance-history", icon: CalendarCheck, moduleId: "attendance" },
+                { title: "Payroll", href: "/employee/payroll/leaves", icon: Banknote, moduleId: "leaves" },
+                { title: "Profile", href: "/employee/profile", icon: UserCog, moduleId: "profile" },
+            ].filter((item) => hasModuleAccess(profile, item.moduleId))
         }
         if (isAdmin) {
             return [

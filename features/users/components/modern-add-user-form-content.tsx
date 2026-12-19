@@ -33,7 +33,8 @@ import { cn } from "@/lib/utils"
 import { motion, AnimatePresence } from "framer-motion"
 import { trpc } from "@/lib/trpc/client"
 
-import { Module } from "@/types"
+import { DEFAULT_USER_PASSWORD } from "@/lib/auth/constants"
+import { EMPLOYEE_MODULES, DEFAULT_EMPLOYEE_MODULES } from "@/lib/auth/modules"
 
 export type UserFormValues = {
     firstName: string
@@ -202,7 +203,16 @@ export const FormContent = memo(function FormContent({
                                         </div>
                                     </AccordionTrigger>
                                     <AccordionContent className="px-4 pb-4 pt-4">
-                                        <ReadOnlyField label="Email Address" value={values.email} />
+                                        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                                            <ReadOnlyField label="Email Address" value={values.email} />
+                                            <ReadOnlyField
+                                                label="Joining Date"
+                                                value={values.joiningDate ? (() => {
+                                                    const [year, month, day] = values.joiningDate.split('-')
+                                                    return year && month && day ? `${day}/${month}/${year}` : values.joiningDate
+                                                })() : "-"}
+                                            />
+                                        </div>
                                     </AccordionContent>
                                 </AccordionItem>
 
@@ -214,19 +224,25 @@ export const FormContent = memo(function FormContent({
                                         </div>
                                     </AccordionTrigger>
                                     <AccordionContent className="px-4 pb-4 pt-4">
-                                        <ReadOnlyField
-                                            label="Department"
-                                            value={selectedDepartmentName}
-                                        />
-                                        <ReadOnlyField
-                                            label="User Role"
-                                            value={values.role === 'admin' ? 'Administrator' : values.role === 'moderator' ? 'Moderator' : 'Employee'}
-                                            className={values.role === 'admin' ? 'text-primary' : ''}
-                                        />
-                                        <ReadOnlyField
-                                            label="Designation"
-                                            value={selectedDesignationName}
-                                        />
+                                        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                                            <ReadOnlyField
+                                                label="Department"
+                                                value={selectedDepartmentName}
+                                            />
+                                            <ReadOnlyField
+                                                label="Designation"
+                                                value={selectedDesignationName}
+                                            />
+                                            <ReadOnlyField
+                                                label="User Role"
+                                                value={values.role === 'admin' ? 'Administrator' : values.role === 'moderator' ? 'Moderator' : 'Employee'}
+                                                className={values.role === 'admin' ? 'text-primary' : ''}
+                                            />
+                                            <ReadOnlyField
+                                                label="Biometric Machine ID"
+                                                value={values.biometricDeviceId}
+                                            />
+                                        </div>
                                     </AccordionContent>
                                 </AccordionItem>
                             </Accordion>
@@ -533,7 +549,7 @@ export const FormContent = memo(function FormContent({
                                             control={control}
                                             render={({ field, fieldState }) => (
                                                 <Field data-invalid={fieldState.invalid}>
-                                                    <FieldLabel htmlFor="mobileNo">Mobile Number (Required for Login) *</FieldLabel>
+                                                    <FieldLabel htmlFor="mobileNo">Mobile Number *</FieldLabel>
                                                     <Input
                                                         id="mobileNo"
                                                         type="tel"
@@ -630,33 +646,6 @@ export const FormContent = memo(function FormContent({
                                             }}
                                         />
                                     </div>
-
-                                    {!isProfileMode && (
-                                        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 lg:gap-6">
-                                            <Controller
-                                                name="joiningDate"
-                                                control={control}
-                                                render={({ field, fieldState }) => (
-                                                    <Field data-invalid={fieldState.invalid}>
-                                                        <FieldLabel htmlFor="joiningDate">Joining Date (Optional)</FieldLabel>
-                                                        <Input
-                                                            id="joiningDate"
-                                                            type="date"
-                                                            value={field.value || ""}
-                                                            onChange={(e) => field.onChange(e.target.value)}
-                                                            className={fieldState.invalid ? "border-destructive" : ""}
-                                                        />
-                                                        <p className="text-[11px] text-muted-foreground mt-1">
-                                                            Pre-joining days (incl. holidays &amp; offs) are excluded from salary.
-                                                        </p>
-                                                        {fieldState.invalid && fieldState.error && (
-                                                            <FieldError errors={[fieldState.error]} className="mt-1" />
-                                                        )}
-                                                    </Field>
-                                                )}
-                                            />
-                                        </div>
-                                    )}
                                 </AccordionContent>
                             </AccordionItem>
                         </Accordion>
@@ -683,49 +672,26 @@ export const FormContent = memo(function FormContent({
                                         </div>
                                     </AccordionTrigger>
                                     <AccordionContent className="px-4 pb-4 pt-4 space-y-4">
-                                        <Controller
-                                            name="email"
-                                            control={control}
-                                            render={({ field, fieldState }) => (
-                                                <Field data-invalid={fieldState.invalid}>
-                                                    <FieldLabel htmlFor="email">Email Address (Optional)</FieldLabel>
-                                                    <div className="relative">
-                                                        <Mail className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground h-4 w-4" />
-                                                        <Input
-                                                            id="email"
-                                                            type="email"
-                                                            inputMode="email"
-                                                            placeholder="user@example.com"
-                                                            className={cn("pl-10", fieldState.invalid && "border-destructive")}
-                                                            autoComplete="new-email"
-                                                            data-form-type="other"
-                                                            {...field}
-                                                            value={field.value || ""}
-                                                        />
-                                                    </div>
-                                                    {fieldState.invalid && fieldState.error && (
-                                                        <FieldError errors={[fieldState.error]} className="mt-1" />
-                                                    )}
-                                                </Field>
-                                            )}
-                                        />
-
-                                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                        {/* Email Address and Joining Date in same row */}
+                                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 lg:gap-6">
                                             <Controller
-                                                name="password"
+                                                name="email"
                                                 control={control}
                                                 render={({ field, fieldState }) => (
                                                     <Field data-invalid={fieldState.invalid}>
-                                                        <FieldLabel htmlFor="password">Password *</FieldLabel>
+                                                        <FieldLabel htmlFor="email">Email Address (Optional)</FieldLabel>
                                                         <div className="relative">
-                                                            <Lock className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground h-4 w-4 z-10" />
-                                                            <PasswordInput
-                                                                id="password"
-                                                                placeholder="Create a strong password"
+                                                            <Mail className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground h-4 w-4" />
+                                                            <Input
+                                                                id="email"
+                                                                type="email"
+                                                                inputMode="email"
+                                                                placeholder="user@example.com"
                                                                 className={cn("pl-10", fieldState.invalid && "border-destructive")}
-                                                                autoComplete="new-password"
+                                                                autoComplete="new-email"
                                                                 data-form-type="other"
                                                                 {...field}
+                                                                value={field.value || ""}
                                                             />
                                                         </div>
                                                         {fieldState.invalid && fieldState.error && (
@@ -736,35 +702,65 @@ export const FormContent = memo(function FormContent({
                                             />
 
                                             <Controller
-                                                name="confirmPassword"
+                                                name="joiningDate"
                                                 control={control}
-                                                render={({ field, fieldState }) => (
-                                                    <Field data-invalid={fieldState.invalid}>
-                                                        <FieldLabel htmlFor="confirmPassword">Confirm Password *</FieldLabel>
-                                                        <div className="relative">
-                                                            <Lock className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground h-4 w-4 z-10" />
-                                                            <PasswordInput
-                                                                id="confirmPassword"
-                                                                placeholder="Confirm password"
-                                                                className={cn("pl-10", fieldState.invalid && "border-destructive")}
-                                                                autoComplete="new-password"
-                                                                data-form-type="other"
-                                                                {...field}
-                                                            />
-                                                        </div>
-                                                        {fieldState.invalid && fieldState.error && (
-                                                            <FieldError errors={[fieldState.error]} className="mt-1" />
-                                                        )}
-                                                    </Field>
-                                                )}
+                                                render={({ field, fieldState }) => {
+                                                    const displayValue = field.value && field.value.includes('-')
+                                                        ? (() => {
+                                                            const [year, month, day] = field.value.split('-')
+                                                            return `${day}/${month}/${year}`
+                                                        })()
+                                                        : field.value || ""
+
+                                                    return (
+                                                        <Field data-invalid={fieldState.invalid}>
+                                                            <FieldLabel htmlFor="joiningDate">Joining Date (Optional)</FieldLabel>
+                                                            <div className="relative">
+                                                                <Calendar28
+                                                                    id="joiningDate"
+                                                                    value={displayValue}
+                                                                    onChange={(value) => {
+                                                                        if (value) {
+                                                                            const [day, month, year] = value.split('/')
+                                                                            if (day && month && year) {
+                                                                                field.onChange(`${year}-${month.padStart(2, '0')}-${day.padStart(2, '0')}`)
+                                                                            }
+                                                                        } else {
+                                                                            field.onChange("")
+                                                                        }
+                                                                    }}
+                                                                    label=""
+                                                                    className={fieldState.invalid ? "border-destructive" : ""}
+                                                                    removeSpacing={true}
+                                                                    asOnDate={currentDate}
+                                                                    defaultAge={0}
+                                                                    endMonth={currentDate ? new Date(currentDate.getFullYear() + 1, 11) : undefined}
+                                                                />
+                                                            </div>
+                                                            <p className="text-[11px] text-muted-foreground mt-1">
+                                                                Pre-joining days (incl. holidays &amp; offs) are excluded from salary.
+                                                            </p>
+                                                            {fieldState.invalid && fieldState.error && (
+                                                                <FieldError errors={[fieldState.error]} className="mt-1" />
+                                                            )}
+                                                        </Field>
+                                                    )
+                                                }}
                                             />
+                                        </div>
+
+                                        <div className="rounded-lg border border-blue-200/70 dark:border-blue-900/40 bg-blue-50/70 dark:bg-blue-950/20 px-3.5 py-2.5 flex items-start gap-2.5">
+                                            <Lock className="h-4 w-4 text-blue-600 dark:text-blue-400 mt-0.5 shrink-0" />
+                                            <p className="text-xs text-blue-900 dark:text-blue-200 leading-relaxed">
+                                                Default temporary password <span className="font-mono font-semibold">{DEFAULT_USER_PASSWORD}</span> will be assigned. The user must set a new personal password on first login before accessing their dashboard.
+                                            </p>
                                         </div>
                                     </AccordionContent>
                                 </AccordionItem>
                             </Accordion>
                         )}
 
-                        {/* Email section for edit mode */}
+                        {/* Email & Joining Date section for edit mode */}
                         {isEditMode && (
                             <Accordion type="multiple" defaultValue={["account-credentials"]} className="bg-white/80 dark:bg-zinc-950/40 backdrop-blur-sm rounded-lg border dark:border-zinc-800">
                                 <AccordionItem value="account-credentials" className="border-b-0">
@@ -786,32 +782,83 @@ export const FormContent = memo(function FormContent({
                                         </div>
                                     </AccordionTrigger>
                                     <AccordionContent className="px-4 pb-4 pt-4 space-y-4">
-                                        <Controller
-                                            name="email"
-                                            control={control}
-                                            render={({ field, fieldState }) => (
-                                                <Field data-invalid={fieldState.invalid}>
-                                                    <FieldLabel htmlFor="email">Email Address (Optional)</FieldLabel>
-                                                    <div className="relative">
-                                                        <Mail className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground h-4 w-4" />
-                                                        <Input
-                                                            id="email"
-                                                            type="email"
-                                                            inputMode="email"
-                                                            placeholder="user@example.com"
-                                                            className={cn("pl-10", fieldState.invalid && "border-destructive")}
-                                                            autoComplete="email"
-                                                            data-form-type="other"
-                                                            {...field}
-                                                            value={field.value || ""}
-                                                        />
-                                                    </div>
-                                                    {fieldState.invalid && fieldState.error && (
-                                                        <FieldError errors={[fieldState.error]} className="mt-1" />
-                                                    )}
-                                                </Field>
+                                        <div className={cn("grid grid-cols-1 gap-4 lg:gap-6", !isProfileMode && "md:grid-cols-2")}>
+                                            <Controller
+                                                name="email"
+                                                control={control}
+                                                render={({ field, fieldState }) => (
+                                                    <Field data-invalid={fieldState.invalid}>
+                                                        <FieldLabel htmlFor="email">Email Address (Optional)</FieldLabel>
+                                                        <div className="relative">
+                                                            <Mail className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground h-4 w-4" />
+                                                            <Input
+                                                                id="email"
+                                                                type="email"
+                                                                inputMode="email"
+                                                                placeholder="user@example.com"
+                                                                className={cn("pl-10", fieldState.invalid && "border-destructive")}
+                                                                autoComplete="email"
+                                                                data-form-type="other"
+                                                                {...field}
+                                                                value={field.value || ""}
+                                                            />
+                                                        </div>
+                                                        {fieldState.invalid && fieldState.error && (
+                                                            <FieldError errors={[fieldState.error]} className="mt-1" />
+                                                        )}
+                                                    </Field>
+                                                )}
+                                            />
+
+                                            {!isProfileMode && (
+                                                <Controller
+                                                    name="joiningDate"
+                                                    control={control}
+                                                    render={({ field, fieldState }) => {
+                                                        const displayValue = field.value && field.value.includes('-')
+                                                            ? (() => {
+                                                                const [year, month, day] = field.value.split('-')
+                                                                return `${day}/${month}/${year}`
+                                                            })()
+                                                            : field.value || ""
+
+                                                        return (
+                                                            <Field data-invalid={fieldState.invalid}>
+                                                                <FieldLabel htmlFor="joiningDate">Joining Date (Optional)</FieldLabel>
+                                                                <div className="relative">
+                                                                    <Calendar28
+                                                                        id="joiningDate"
+                                                                        value={displayValue}
+                                                                        onChange={(value) => {
+                                                                            if (value) {
+                                                                                const [day, month, year] = value.split('/')
+                                                                                if (day && month && year) {
+                                                                                    field.onChange(`${year}-${month.padStart(2, '0')}-${day.padStart(2, '0')}`)
+                                                                                }
+                                                                            } else {
+                                                                                field.onChange("")
+                                                                            }
+                                                                        }}
+                                                                        label=""
+                                                                        className={fieldState.invalid ? "border-destructive" : ""}
+                                                                        removeSpacing={true}
+                                                                        asOnDate={currentDate}
+                                                                        defaultAge={0}
+                                                                        endMonth={currentDate ? new Date(currentDate.getFullYear() + 1, 11) : undefined}
+                                                                    />
+                                                                </div>
+                                                                <p className="text-[11px] text-muted-foreground mt-1">
+                                                                    Pre-joining days (incl. holidays &amp; offs) are excluded from salary.
+                                                                </p>
+                                                                {fieldState.invalid && fieldState.error && (
+                                                                    <FieldError errors={[fieldState.error]} className="mt-1" />
+                                                                )}
+                                                            </Field>
+                                                        )
+                                                    }}
+                                                />
                                             )}
-                                        />
+                                        </div>
                                     </AccordionContent>
                                 </AccordionItem>
                             </Accordion>
@@ -839,8 +886,8 @@ export const FormContent = memo(function FormContent({
                                         </div>
                                     </AccordionTrigger>
                                     <AccordionContent className="px-4 pb-4 pt-4 space-y-4">
-                                        {/* Department, Role, and Designation */}
-                                        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 lg:gap-6">
+                                        {/* Row 1: Department and Designation */}
+                                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 lg:gap-6">
                                             <Controller
                                                 name="departmentId"
                                                 control={control}
@@ -871,36 +918,6 @@ export const FormContent = memo(function FormContent({
                                                                         {dept.name}
                                                                     </SelectItem>
                                                                 ))}
-                                                            </SelectContent>
-                                                        </Select>
-                                                        {fieldState.invalid && fieldState.error && (
-                                                            <FieldError errors={[fieldState.error]} className="mt-1" />
-                                                        )}
-                                                    </Field>
-                                                )}
-                                            />
-
-                                            <Controller
-                                                name="role"
-                                                control={control}
-                                                render={({ field, fieldState }) => (
-                                                    <Field data-invalid={fieldState.invalid}>
-                                                        <FieldLabel htmlFor="role">User Role *</FieldLabel>
-                                                        <Select
-                                                            value={field.value || ""}
-                                                            onValueChange={(val) => {
-                                                                field.onChange(val)
-                                                                // Clear designation when role changes
-                                                                form.setValue('designationId', null)
-                                                            }}
-                                                        >
-                                                            <SelectTrigger className={fieldState.invalid ? "border-destructive" : ""}>
-                                                                <SelectValue placeholder="Select a role" />
-                                                            </SelectTrigger>
-                                                            <SelectContent>
-                                                                <SelectItem value="admin">Admin (Full Control)</SelectItem>
-                                                                <SelectItem value="moderator">Moderator (Backoffice Access)</SelectItem>
-                                                                <SelectItem value="employee">Employee (Restricted Access)</SelectItem>
                                                             </SelectContent>
                                                         </Select>
                                                         {fieldState.invalid && fieldState.error && (
@@ -946,16 +963,53 @@ export const FormContent = memo(function FormContent({
                                                     </Field>
                                                 )}
                                             />
+                                        </div>
+
+                                        {/* Row 2: User Role and Biometric Machine ID */}
+                                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 lg:gap-6">
+                                            <Controller
+                                                name="role"
+                                                control={control}
+                                                render={({ field, fieldState }) => (
+                                                    <Field data-invalid={fieldState.invalid}>
+                                                        <FieldLabel htmlFor="role">User Role *</FieldLabel>
+                                                        <Select
+                                                            value={field.value || ""}
+                                                            onValueChange={(val) => {
+                                                                field.onChange(val)
+                                                                // Clear designation when role changes
+                                                                form.setValue('designationId', null)
+                                                                // Pre-select all employee modules by default when switching to employee in create mode
+                                                                if (val === 'employee' && !isEditMode) {
+                                                                    const currentModules = form.getValues('allowedModules')
+                                                                    if (!currentModules || currentModules.length === 0) {
+                                                                        form.setValue('allowedModules', [...DEFAULT_EMPLOYEE_MODULES])
+                                                                    }
+                                                                }
+                                                            }}
+                                                        >
+                                                            <SelectTrigger className={fieldState.invalid ? "border-destructive" : ""}>
+                                                                <SelectValue placeholder="Select a role" />
+                                                            </SelectTrigger>
+                                                            <SelectContent>
+                                                                <SelectItem value="admin">Admin (Full Control)</SelectItem>
+                                                                <SelectItem value="moderator">Moderator (Backoffice Access)</SelectItem>
+                                                                <SelectItem value="employee">Employee (Restricted Access)</SelectItem>
+                                                            </SelectContent>
+                                                        </Select>
+                                                        {fieldState.invalid && fieldState.error && (
+                                                            <FieldError errors={[fieldState.error]} className="mt-1" />
+                                                        )}
+                                                    </Field>
+                                                )}
+                                            />
 
                                             <Controller
                                                 name="biometricDeviceId"
                                                 control={control}
                                                 render={({ field, fieldState }) => (
-                                                    <Field data-invalid={fieldState.invalid} className="sm:col-span-2">
-                                                        <FieldLabel htmlFor="biometricDeviceId" className="flex items-center justify-between text-xs">
-                                                            <span>Biometric Machine ID (Enrollment No.)</span>
-                                                            <span className="text-[10px] text-muted-foreground font-normal">(Auto-syncs hardware attendance)</span>
-                                                        </FieldLabel>
+                                                    <Field data-invalid={fieldState.invalid}>
+                                                        <FieldLabel htmlFor="biometricDeviceId">Biometric Machine ID (Enrollment No.)</FieldLabel>
                                                         <Input
                                                             {...field}
                                                             value={field.value || ""}
@@ -964,7 +1018,7 @@ export const FormContent = memo(function FormContent({
                                                             className={`font-mono text-xs ${fieldState.invalid ? "border-destructive" : ""}`}
                                                         />
                                                         <p className="text-[11px] text-muted-foreground mt-1">
-                                                            Numeric ID configured on the physical biometric machine for fingerprint/face clock in-out.
+                                                            Auto-syncs hardware attendance. Numeric ID configured on the physical biometric machine.
                                                         </p>
                                                         {fieldState.invalid && fieldState.error && (
                                                             <FieldError errors={[fieldState.error]} className="mt-1" />
@@ -1001,26 +1055,56 @@ export const FormContent = memo(function FormContent({
                                             <Controller
                                                 name="allowedModules"
                                                 control={control}
-                                                render={({ field }) => (
-                                                    <div className="grid grid-cols-2 gap-4">
-                                                        {(['dashboard', 'users', 'reports', 'settings', 'analytics', 'notifications', 'billing', 'profile'] as Module[]).map((module) => (
-                                                            <div key={module} className="flex items-center space-x-2">
-                                                                <Checkbox
-                                                                    id={`module-${module}`}
-                                                                    checked={field.value?.includes(module)}
-                                                                    onCheckedChange={(checked: boolean) => {
-                                                                        const current = field.value || []
-                                                                        const updated = checked
-                                                                            ? [...current, module]
-                                                                            : current.filter((value) => value !== module)
-                                                                        field.onChange(updated)
-                                                                    }}
-                                                                />
-                                                                <Label htmlFor={`module-${module}`} className="capitalize cursor-pointer">{module}</Label>
+                                                render={({ field }) => {
+                                                    const current = field.value || []
+                                                    const allSelected = EMPLOYEE_MODULES.every((m) => current.includes(m.id))
+                                                    return (
+                                                        <div className="space-y-3">
+                                                            <div className="flex items-center justify-between">
+                                                                <p className="text-xs text-muted-foreground">
+                                                                    All modules are enabled by default. Uncheck modules to restrict this employee&apos;s access.
+                                                                </p>
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() =>
+                                                                        field.onChange(allSelected ? [] : [...DEFAULT_EMPLOYEE_MODULES])
+                                                                    }
+                                                                    className="text-xs font-medium text-primary hover:underline shrink-0 ml-3"
+                                                                >
+                                                                    {allSelected ? "Clear All" : "Select All"}
+                                                                </button>
                                                             </div>
-                                                        ))}
-                                                    </div>
-                                                )}
+                                                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                                                {EMPLOYEE_MODULES.map((module) => (
+                                                                    <div
+                                                                        key={module.id}
+                                                                        className="flex items-start space-x-2.5 rounded-lg border border-border/60 p-2.5 hover:bg-muted/40 transition-colors"
+                                                                    >
+                                                                        <Checkbox
+                                                                            id={`module-${module.id}`}
+                                                                            checked={current.includes(module.id)}
+                                                                            className="mt-0.5"
+                                                                            onCheckedChange={(checked) => {
+                                                                                const isChecked = checked === true
+                                                                                const updated = isChecked
+                                                                                    ? [...new Set([...current, module.id])]
+                                                                                    : current.filter((value) => value !== module.id)
+                                                                                field.onChange(updated)
+                                                                            }}
+                                                                        />
+                                                                        <Label
+                                                                            htmlFor={`module-${module.id}`}
+                                                                            className="flex flex-col gap-0.5 cursor-pointer font-normal"
+                                                                        >
+                                                                            <span className="text-sm font-medium leading-none">{module.label}</span>
+                                                                            <span className="text-[11px] text-muted-foreground leading-snug">{module.description}</span>
+                                                                        </Label>
+                                                                    </div>
+                                                                ))}
+                                                            </div>
+                                                        </div>
+                                                    )
+                                                }}
                                             />
                                         </AccordionContent>
                                     </AccordionItem>

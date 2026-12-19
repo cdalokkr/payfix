@@ -1,7 +1,7 @@
 // ============================================
 // types/index.ts
 // ============================================
-export type Module = 'dashboard' | 'users' | 'reports' | 'settings' | 'analytics' | 'notifications' | 'billing' | 'profile' | 'attendance' | 'leaves' | 'payroll' | 'complaints' | 'tickets' | 'clients'
+export type Module = 'dashboard' | 'users' | 'reports' | 'settings' | 'analytics' | 'notifications' | 'billing' | 'profile' | 'attendance' | 'leaves' | 'salary' | 'payroll' | 'complaints' | 'tickets' | 'clients'
 
 export type UserRole = 'super_admin' | 'admin' | 'moderator' | 'employee'
 

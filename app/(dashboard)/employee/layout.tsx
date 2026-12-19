@@ -1,5 +1,6 @@
 import type { Metadata } from 'next'
 import { DashboardLayout } from '@/components/dashboard/dashboard-layout'
+import { EmployeeModuleGuard } from '@/components/dashboard/employee-module-guard'
 import { ErrorBoundary } from '@/components/ui/error-boundary'
 import { getCachedDehydratedState } from '@/lib/trpc/hydration'
 import { HydrationBoundary } from '@tanstack/react-query'
@@ -49,7 +50,9 @@ export default async function EmployeeLayout({ children }: EmployeeLayoutProps) 
                     tenantLogo={tenantLogo}
                     tenantLicenseExpiresAt={tenantLicenseExpiresAt}
                 >
-                    {children}
+                    <EmployeeModuleGuard mode="desktop">
+                        {children}
+                    </EmployeeModuleGuard>
                 </DashboardLayout>
             </HydrationBoundary>
         </ErrorBoundary>
