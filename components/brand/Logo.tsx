@@ -21,8 +21,8 @@ export default function Logo({
 }: LogoProps) {
   const [imgError, setImgError] = useState(false);
 
-  // Future master platform logo (configured via environment or global assets)
-  const masterAppLogoUrl = process.env.NEXT_PUBLIC_APP_LOGO_URL || null;
+  // Master platform logo (configured via environment or default /logo.png asset)
+  const masterAppLogoUrl = process.env.NEXT_PUBLIC_APP_LOGO_URL || "/logo.png";
 
   const sizeClasses = {
     sm: { box: "h-7 w-7", text: "text-base", icon: "text-xs" },
@@ -44,7 +44,7 @@ export default function Logo({
             src={masterAppLogoUrl}
             alt="NIYAMO Platform"
             onError={() => setImgError(true)}
-            className="w-full h-full object-contain p-1"
+            className="w-full h-full object-contain p-0.5"
           />
         </div>
       ) : (

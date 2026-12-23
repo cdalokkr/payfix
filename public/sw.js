@@ -3,17 +3,20 @@
  * Handles caching, offline functionality, and push notifications
  */
 
-const CACHE_NAME = 'payfix-attendance-v3'
-const STATIC_CACHE = 'payfix-static-v3'
-const DYNAMIC_CACHE = 'payfix-dynamic-v3'
+const CACHE_NAME = 'payfix-attendance-v7'
+const STATIC_CACHE = 'payfix-static-v7'
+const DYNAMIC_CACHE = 'payfix-dynamic-v7'
 const OFFLINE_QUEUE_NAME = 'payfix-offline-queue'
 
 // Static assets to cache - public files & lightweight offline face biometric models
 const STATIC_ASSETS = [
     '/offline',
     '/api/manifest',
+    '/logo.png',
     '/icons/icon-192x192.png',
     '/icons/icon-512x512.png',
+    '/icons/icon-maskable-192x192.png',
+    '/icons/apple-touch-icon.png',
     '/js/face-api.min.js',
     '/models/tiny_face_detector_model-weights_manifest.json',
     '/models/tiny_face_detector_model-shard1',
