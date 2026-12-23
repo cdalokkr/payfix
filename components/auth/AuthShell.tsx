@@ -55,7 +55,7 @@ export default function AuthShell({
         <div className="relative flex flex-col min-h-screen min-h-dvh lg:min-h-0">
           {/* Mobile header */}
           <div className="flex items-center justify-between px-5 pt-5 lg:hidden">
-            <Logo />
+            <Logo size="md" />
             <div className="flex items-center gap-2">
               <ThemeToggle />
               <button
