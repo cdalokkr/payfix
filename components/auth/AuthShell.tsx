@@ -1,13 +1,46 @@
 "use client";
 
-import { useState } from "react";
-import { Menu } from "lucide-react";
 import { motion } from "framer-motion";
-import Logo from "@/components/brand/Logo";
 import ThemeToggle from "@/components/auth/ui/ThemeToggle";
-import MobileMenuDrawer from "./MobileMenuDrawer";
-import BrandPanel from "@/components/brand/BrandPanel";
+import BrandHeader from "@/components/auth/BrandHeader";
+import HeroContent from "@/components/auth/HeroContent";
+import FeatureList from "@/components/brand/FeatureList";
+import { CircleCheck } from "lucide-react";
 
+const REGISTER_BENEFITS = [
+  "Fast multi-tenant workspace setup",
+  "Enterprise-grade security & RLS isolation",
+  "Scales effortlessly for growing teams",
+  "Built for modern HR & Finance teams",
+];
+
+function RegisterBenefitsList() {
+  return (
+    <ul className="space-y-4 lg:space-y-5">
+      {REGISTER_BENEFITS.map((item, index) => (
+        <motion.li
+          key={item}
+          initial={{ opacity: 0, x: -12 }}
+          animate={{ opacity: 1, x: 0 }}
+          transition={{
+            delay: 0.16 + index * 0.055,
+            duration: 0.38,
+            ease: [0.16, 1, 0.3, 1],
+          }}
+          className="flex items-center gap-3.5 text-[15px] lg:text-[16px] font-medium text-[#334155] dark:text-slate-300"
+        >
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#DDD8FF] bg-[#EDEBFF] shadow-[0_6px_16px_-6px_rgba(16,25,54,0.12)] dark:border-indigo-800/50 dark:bg-indigo-950/50">
+            <CircleCheck
+              className="h-[19px] w-[19px] text-[#5145E5] dark:text-[#818CF8]"
+              strokeWidth={2}
+            />
+          </span>
+          <span>{item}</span>
+        </motion.li>
+      ))}
+    </ul>
+  );
+}
 
 export default function AuthShell({
   variant = "login",
@@ -16,101 +49,98 @@ export default function AuthShell({
   variant?: "login" | "register";
   children: React.ReactNode;
 }) {
-  const [menuOpen, setMenuOpen] = useState(false);
-
   return (
-    <div className="auth-bg relative min-h-screen min-h-dvh select-none">
-      {/* Noise texture overlay */}
-      <div className="noise-bg" />
-
-      {/* Floating orb decorations */}
-      <div className="absolute inset-0 overflow-hidden pointer-events-none z-0">
-        <motion.div
-          animate={{ x: [0, 40, -20, 0], y: [0, -30, 20, 0] }}
-          transition={{ duration: 20, repeat: Infinity, ease: "easeInOut" }}
-          className="absolute -left-20 -top-20 h-[450px] w-[450px] rounded-full bg-brand-primary/[0.07] blur-[110px] dark:bg-brand-primary/15"
-        />
-        <motion.div
-          animate={{ x: [0, -50, 30, 0], y: [0, 40, -30, 0] }}
-          transition={{ duration: 24, repeat: Infinity, ease: "easeInOut" }}
-          className="absolute -right-32 top-1/4 h-[550px] w-[550px] rounded-full bg-indigo-500/[0.06] blur-[130px] dark:bg-indigo-500/[0.12]"
-        />
-        <motion.div
-          animate={{ y: [0, -50, 0] }}
-          transition={{ duration: 15, repeat: Infinity, ease: "easeInOut" }}
-          className="absolute bottom-[-100px] left-1/3 h-[400px] w-[400px] rounded-full bg-blue-400/[0.06] blur-[100px] dark:bg-blue-500/10"
-        />
+    <div className="auth-bg relative min-h-screen min-h-dvh w-full overflow-x-clip">
+      {/* Subtle abstract flowing blue & lavender waves */}
+      <div
+        className="pointer-events-none absolute inset-0 overflow-hidden z-0"
+        aria-hidden="true"
+      >
+        <svg
+          viewBox="0 0 1440 900"
+          preserveAspectRatio="xMidYMid slice"
+          fill="none"
+          xmlns="http://www.w3.org/2000/svg"
+          className="h-full w-full opacity-95 dark:opacity-25"
+        >
+          <defs>
+            <linearGradient id="niyamo-wave-1" x1="0%" y1="100%" x2="100%" y2="0%">
+              <stop offset="0%" stopColor="#DDD6FE" stopOpacity="0.45" />
+              <stop offset="50%" stopColor="#C7D2FE" stopOpacity="0.30" />
+              <stop offset="100%" stopColor="#EDEBFF" stopOpacity="0.10" />
+            </linearGradient>
+            <linearGradient id="niyamo-wave-2" x1="15%" y1="100%" x2="100%" y2="20%">
+              <stop offset="0%" stopColor="#BFDBFE" stopOpacity="0.42" />
+              <stop offset="52%" stopColor="#C4B5FD" stopOpacity="0.36" />
+              <stop offset="100%" stopColor="#818CF8" stopOpacity="0.22" />
+            </linearGradient>
+            <linearGradient id="niyamo-wave-3" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stopColor="#DBEAFE" stopOpacity="0.38" />
+              <stop offset="100%" stopColor="#DDD6FE" stopOpacity="0.18" />
+            </linearGradient>
+          </defs>
+          {/* Soft upper-left veil */}
+          <path
+            d="M0 0H660C540 130 390 250 180 310C100 332 45 342 0 345V0Z"
+            fill="url(#niyamo-wave-3)"
+          />
+          {/* Broad sweeping lavender ribbon behind the login card */}
+          <path
+            d="M280 900C470 760 660 660 880 620C1120 576 1290 500 1440 365V900H280Z"
+            fill="url(#niyamo-wave-1)"
+          />
+          {/* Deeper flowing blue-violet accent wave */}
+          <path
+            d="M460 900C645 775 820 715 1030 695C1215 677 1345 645 1440 590V900H460Z"
+            fill="url(#niyamo-wave-2)"
+          />
+          {/* Subtle upper-right halo */}
+          <circle cx="1280" cy="140" r="320" fill="#EDEBFF" fillOpacity="0.55" />
+        </svg>
       </div>
 
-      {/* Main grid layout — wider left panel (7:5 ratio) */}
-      <div className="relative z-10 mx-auto grid min-h-screen min-h-dvh w-full max-w-[1440px] grid-cols-1 lg:grid-cols-[7fr_5fr] lg:p-4">
-        {/* Left column — Brand Hero (Desktop only) */}
-        <div className="relative hidden overflow-hidden rounded-2xl border border-white/50 bg-white/35 backdrop-blur-[12px] lg:block dark:border-slate-800/40 dark:bg-slate-900/25">
-          <div className="h-full overflow-y-auto no-scrollbar">
-            <BrandPanel variant={variant} />
+      {/* Minimal unobtrusive theme toggle */}
+      <div className="fixed top-4 right-4 z-30">
+        <ThemeToggle />
+      </div>
+
+      {/* Main Layout */}
+      <main className="relative z-10 mx-auto flex min-h-screen min-h-dvh w-full max-w-[1380px] flex-col justify-center px-5 py-6 sm:px-8 lg:justify-start lg:px-12 xl:px-16 lg:pt-5 lg:pb-6">
+        {/* Top Brand Row (Desktop) */}
+        <div className="hidden lg:block lg:mb-5 xl:mb-6">
+          <BrandHeader />
+        </div>
+
+        {/* MOBILE / TABLET HEADER & COMPACT HERO */}
+        <div className="mb-6 lg:hidden pr-10">
+          <BrandHeader />
+          <div className="mt-5">
+            <HeroContent variant={variant} compact />
           </div>
         </div>
 
-        {/* Right column — Form */}
-        <div className="relative flex flex-col min-h-screen min-h-dvh lg:min-h-0">
-          {/* Mobile header */}
-          <div className="flex items-center justify-between px-5 pt-5 lg:hidden">
-            <Logo />
-            <div className="flex items-center gap-2">
-              <ThemeToggle />
-              <button
-                onClick={() => setMenuOpen(true)}
-                aria-label="Open navigation menu"
-                className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200/80 bg-white/70 text-slate-600 shadow-sm backdrop-blur-md transition-all hover:bg-white dark:border-slate-800 dark:bg-slate-900/60 dark:text-slate-300 dark:hover:bg-slate-900 cursor-pointer"
-              >
-                <Menu size={15} />
-              </button>
+        {/* Two-Column Row: Main Heading & Features aligned with Auth Card */}
+        <div className="flex flex-col lg:grid lg:grid-cols-[56fr_44fr] lg:items-start lg:gap-10 xl:gap-16">
+          {/* LEFT SECTION — Main Heading & Features (Desktop) */}
+          <section className="hidden lg:flex flex-col pr-2 xl:pr-6">
+            <HeroContent variant={variant} />
+
+            <div className="mt-5 xl:mt-6">
+              {variant === "login" ? <FeatureList /> : <RegisterBenefitsList />}
             </div>
-          </div>
+          </section>
 
-          {/* Mobile hero heading */}
-          <div className="px-5 pt-4 pb-5 lg:hidden">
-            <h1 className="text-[24px] sm:text-[28px] md:text-[32px] font-bold leading-[1.1] tracking-[-0.025em] text-slate-900 dark:text-white">
-              {variant === "login" ? (
-                <>
-                  Run Your Workforce.
-                  <br />
-                  <span className="text-brand-primary">Smarter. Faster. Better.</span>
-                </>
-              ) : (
-                <>
-                  One Platform.
-                  <br />
-                  <span className="text-brand-primary">All Your Workforce Needs.</span>
-                </>
-              )}
-            </h1>
-            <p className="hidden sm:block text-[13px] sm:text-[14px] text-slate-500 dark:text-slate-400 mt-2 leading-relaxed">
-              {variant === "login"
-                ? "Access attendance, payroll, leave, tasks and HR operations from one secure workspace."
-                : "Create your company's secure HR workspace and start managing your workforce in minutes."}
-            </p>
-          </div>
-
-          {/* Desktop — Theme toggle top right, form starts below it */}
-          <div className="hidden lg:flex justify-end px-6 pt-4 pb-0">
-            <ThemeToggle />
-          </div>
-
-          {/* Form container — starts after theme toggle, scrollable */}
-          <div className="flex flex-1 items-start lg:items-center justify-center overflow-y-auto no-scrollbar px-4 py-4 sm:px-6 lg:px-6 lg:py-4">
-            <div className="flex w-full justify-center">
-              {children}
-            </div>
-          </div>
+          {/* RIGHT SECTION — Authentication Card */}
+          <section className="flex w-full items-start justify-center lg:justify-end">
+            {children}
+          </section>
         </div>
-      </div>
 
-      <MobileMenuDrawer
-        open={menuOpen}
-        onClose={() => setMenuOpen(false)}
-        variant={variant}
-      />
+        {/* MOBILE / TABLET FEATURE LIST BELOW CARD */}
+        <section className="mt-9 lg:hidden">
+          {variant === "login" ? <FeatureList /> : <RegisterBenefitsList />}
+        </section>
+      </main>
     </div>
   );
 }

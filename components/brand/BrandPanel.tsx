@@ -41,7 +41,7 @@ export default function BrandPanel({
     >
       {/* Logo */}
       <motion.div variants={fadeUp}>
-        <Logo />
+        <Logo size="lg" />
       </motion.div>
 
       {/* Hero Content */}

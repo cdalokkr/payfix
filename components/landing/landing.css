@@ -1,0 +1,517 @@
+/* NIYAMO Homepage — Unified Brand Tokens & RailVista-Inspired Motion */
+
+/* Attendance section background (#4C1D95 Deep Violet) */
+.niyamo-att-brand-bg {
+  background-color: #4c1d95;
+}
+
+/* High-contrast accent headline color on #4C1D95 */
+.niyamo-att-accent {
+  color: #5eead4;
+}
+
+/* Compact, crisp attendance status badges on #4C1D95 */
+.niyamo-att-badge-row {
+  display: flex;
+  min-height: 26px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.niyamo-att-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border-radius: 9999px;
+  padding: 3px 10px;
+  font-size: 11px;
+  line-height: 1.35;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+
+.niyamo-att-badge-live {
+  border: 1px solid rgba(52, 211, 153, 0.65);
+  background-color: rgba(6, 78, 59, 0.72);
+  color: #ecfdf5;
+}
+
+.niyamo-att-badge-info {
+  border: 1px solid rgba(199, 210, 254, 0.48);
+  background-color: rgba(16, 25, 54, 0.68);
+  color: #ffffff;
+}
+
+.niyamo-att-dot {
+  height: 6px;
+  width: 6px;
+  flex-shrink: 0;
+  border-radius: 9999px;
+  background-color: #34d399;
+  box-shadow: 0 0 0 2px rgba(52, 211, 153, 0.25);
+}
+
+/* Smooth transition at bottom of hero into #4C1D95 attendance band */
+.niyamo-home-hero-bg {
+  background:
+    radial-gradient(ellipse 65% 42% at 50% 0%, rgba(237, 235, 255, 0.72) 0%, rgba(255, 255, 255, 0) 70%),
+    linear-gradient(180deg, #ffffff 0%, #f7f8ff 44%, #eef2ff 54%, #5b21b6 82%, #4c1d95 100%);
+}
+
+.dark .niyamo-home-hero-bg {
+  background:
+    radial-gradient(ellipse 65% 42% at 50% 0%, rgba(81, 69, 229, 0.24) 0%, rgba(9, 13, 26, 0) 70%),
+    linear-gradient(180deg, #0b1020 0%, #0e1530 48%, #5b21b6 82%, #4c1d95 100%);
+}
+
+.niyamo-security-bg {
+  background: linear-gradient(135deg, #0e1738 0%, #172554 48%, #090d1a 100%);
+}
+
+/* Light soft-lavender canvas for Modules & Isolation banner */
+.niyamo-modules-light-bg {
+  background:
+    radial-gradient(ellipse 55% 40% at 50% 0%, rgba(237, 235, 255, 0.72) 0%, transparent 70%),
+    linear-gradient(180deg, #fafaff 0%, #f5f4ff 100%);
+}
+
+.dark .niyamo-modules-light-bg {
+  background: linear-gradient(180deg, #0b1020 0%, #090d1a 100%);
+}
+
+/* Rounded enterprise Isolation banner (violet -> indigo -> midnight navy) */
+.niyamo-isolation-banner {
+  background:
+    radial-gradient(circle at 14% 50%, rgba(139, 92, 246, 0.55) 0%, rgba(91, 33, 182, 0.18) 38%, transparent 65%),
+    linear-gradient(108deg, #4c1d95 0%, #3730a3 36%, #181f4b 72%, #0e1432 100%);
+  border-radius: 28px;
+  padding: 40px 24px;
+  box-shadow: 0 28px 72px -20px rgba(76, 29, 149, 0.45);
+}
+
+@media (min-width: 640px) {
+  .niyamo-isolation-banner {
+    padding: 48px 40px;
+  }
+}
+
+@media (min-width: 1024px) {
+  .niyamo-isolation-banner {
+    padding: 52px 48px;
+  }
+}
+
+.niyamo-iso-layout {
+  display: grid;
+  grid-template-columns: 1fr;
+  align-items: center;
+  gap: 32px;
+}
+
+@media (min-width: 1024px) {
+  .niyamo-iso-layout {
+    grid-template-columns: 200px 1fr 1.2fr;
+    gap: 28px;
+  }
+}
+
+@media (min-width: 1280px) {
+  .niyamo-iso-layout {
+    grid-template-columns: 220px 1.05fr 1.28fr;
+    gap: 36px;
+  }
+}
+
+.niyamo-iso-svg {
+  width: 210px;
+  height: 178px;
+  display: block;
+  flex-shrink: 0;
+}
+
+.niyamo-iso-badges {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 12px;
+}
+
+@media (min-width: 640px) {
+  .niyamo-iso-badges {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.niyamo-iso-badge {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 13px 14px;
+  border-radius: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.06);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+/* Horizontal 4x2 Module Cards */
+.niyamo-module-card {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  border-radius: 18px;
+  border: 1px solid #eceaf8;
+  background: #ffffff;
+  padding: 20px 20px 30px 20px;
+  box-shadow: 0 8px 28px -16px rgba(81, 69, 229, 0.16);
+  transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.niyamo-module-card:hover {
+  transform: translateY(-2px);
+  border-color: #d6d0ff;
+  box-shadow: 0 14px 34px -14px rgba(81, 69, 229, 0.24);
+}
+
+.dark .niyamo-module-card {
+  border-color: rgba(255, 255, 255, 0.1);
+  background: #0f162b;
+}
+
+.niyamo-module-icon {
+  display: flex;
+  height: 44px;
+  width: 44px;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  border-radius: 13px;
+  color: #ffffff;
+  transition: transform 0.2s ease;
+}
+
+.niyamo-module-card:hover .niyamo-module-icon {
+  transform: scale(1.05);
+}
+
+.niyamo-module-arrow {
+  position: absolute;
+  right: 16px;
+  bottom: 14px;
+  height: 15px;
+  width: 15px;
+  color: #5145e5;
+  transition: transform 0.2s ease;
+}
+
+.niyamo-module-card:hover .niyamo-module-arrow {
+  transform: translateX(2px);
+}
+
+.dark .niyamo-module-arrow {
+  color: #a5b4fc;
+}
+
+.niyamo-header-surface {
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+.dark .niyamo-header-surface {
+  background: rgba(11, 16, 32, 0.92);
+}
+
+.niyamo-navy-surface {
+  background-color: #101936;
+  color: #ffffff;
+}
+
+.niyamo-hero-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border-radius: 9999px;
+  border: 1px solid #e0dcff;
+  background-color: #edebff;
+  padding: 6px 16px;
+  color: #5145e5;
+  box-shadow: 0 4px 14px -6px rgba(81, 69, 229, 0.22);
+}
+
+.dark .niyamo-hero-pill {
+  border-color: rgba(129, 140, 248, 0.35);
+  background-color: rgba(49, 46, 129, 0.5);
+  color: #c7d2fe;
+}
+
+.niyamo-highlight-ring {
+  display: flex;
+  height: 32px;
+  width: 32px;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9999px;
+  border: 1px solid rgba(196, 181, 253, 0.7);
+  background: rgba(237, 235, 255, 0.95);
+  color: #5145e5;
+  box-shadow: 0 0 0 4px rgba(237, 235, 255, 0.65);
+}
+
+.dark .niyamo-highlight-ring {
+  border-color: rgba(129, 140, 248, 0.4);
+  background: rgba(49, 46, 129, 0.55);
+  color: #a5b4fc;
+  box-shadow: 0 0 0 4px rgba(81, 69, 229, 0.2);
+}
+
+/* Attendance 2-Column Split + 3-Screen Parallax Depth Stage */
+.niyamo-att-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  align-items: center;
+  gap: 40px;
+}
+
+@media (min-width: 1024px) {
+  .niyamo-att-grid {
+    grid-template-columns: 1.02fr 1fr;
+    gap: 48px;
+  }
+}
+
+.niyamo-demo-phone {
+  width: 100%;
+  overflow: hidden;
+  border-radius: 26px;
+  border: 6px solid #101936;
+  box-shadow: 0 24px 60px -18px rgba(16, 25, 54, 0.52);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.niyamo-att-stage {
+  position: relative;
+  height: 468px;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.niyamo-att-slide {
+  position: absolute;
+  width: 260px;
+  transition:
+    transform 0.65s cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 0.55s cubic-bezier(0.16, 1, 0.3, 1);
+  backface-visibility: hidden;
+}
+
+/* Razor-sharp 2D active frame — zero 3D rotation blur */
+.niyamo-att-slide.is-active {
+  z-index: 30;
+  opacity: 1;
+  transform: translate3d(var(--px, 0px), var(--py, 0px), 0) scale(1);
+}
+
+.niyamo-att-slide.is-prev {
+  z-index: 15;
+  opacity: 0.42;
+  cursor: pointer;
+  transform: translate3d(calc(-104px + var(--px, 0px) * 0.4), calc(14px + var(--py, 0px) * 0.4), 0) scale(0.84);
+}
+
+.niyamo-att-slide.is-next {
+  z-index: 15;
+  opacity: 0.42;
+  cursor: pointer;
+  transform: translate3d(calc(104px + var(--px, 0px) * 0.4), calc(14px + var(--py, 0px) * 0.4), 0) scale(0.84);
+}
+
+@media (max-width: 639px) {
+  .niyamo-att-stage {
+    height: 448px;
+  }
+
+  .niyamo-att-slide.is-prev {
+    opacity: 0;
+    pointer-events: none;
+    transform: translate3d(-84px, 12px, 0) scale(0.82);
+  }
+
+  .niyamo-att-slide.is-next {
+    opacity: 0;
+    pointer-events: none;
+    transform: translate3d(84px, 12px, 0) scale(0.82);
+  }
+}
+
+.niyamo-att-slide.is-prev:hover,
+.niyamo-att-slide.is-next:hover {
+  opacity: 0.72;
+}
+
+.niyamo-att-desc {
+  max-width: 500px;
+  min-height: 78px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .niyamo-att-slide {
+    transition: opacity 0.2s ease;
+  }
+}
+
+/* Subtle dot halftone overlay across lower transition band */
+.niyamo-hero-dots {
+  background-image: radial-gradient(rgba(255, 255, 255, 0.14) 1px, transparent 1px);
+  background-size: 20px 20px;
+  mask-image: linear-gradient(180deg, transparent 0%, rgba(0, 0, 0, 0.55) 45%, transparent 100%);
+  -webkit-mask-image: linear-gradient(180deg, transparent 0%, rgba(0, 0, 0, 0.55) 45%, transparent 100%);
+}
+
+/* Staggered ambient fade & lift for flanking operational status cards */
+@keyframes niyamoCardCycle {
+  0%,
+  38% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+  52%,
+  86% {
+    opacity: 0.34;
+    transform: translate3d(0, -6px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.niyamo-ambient-card {
+  animation: niyamoCardCycle 9s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  will-change: opacity, transform;
+}
+
+.niyamo-motion-paused .niyamo-ambient-card {
+  animation-play-state: paused;
+}
+
+/* Dark showcase subtle glow */
+.niyamo-dark-glow {
+  background: radial-gradient(circle at 50% 45%, rgba(81, 69, 229, 0.32) 0%, rgba(37, 99, 235, 0.12) 42%, transparent 72%);
+}
+
+.niyamo-teal-glow {
+  background: radial-gradient(circle at 50% 50%, rgba(11, 219, 185, 0.18) 0%, rgba(81, 69, 229, 0.12) 45%, transparent 75%);
+}
+
+/* Smooth FAQ <details> typography & plus-to-cross rotation */
+.niyamo-faq-item summary {
+  list-style: none;
+  font-size: 14.5px;
+  line-height: 1.45;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+@media (min-width: 640px) {
+  .niyamo-faq-item summary {
+    font-size: 15px;
+  }
+}
+
+.niyamo-faq-answer {
+  font-size: 13.5px;
+  line-height: 1.6;
+}
+
+.niyamo-faq-item summary::-webkit-details-marker {
+  display: none;
+}
+
+.niyamo-faq-icon {
+  transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.niyamo-faq-item[open] .niyamo-faq-icon {
+  transform: rotate(45deg);
+}
+
+/* Modern bottom-right Go To Top button matching NIYAMO brand theme */
+.niyamo-scroll-top {
+  position: fixed;
+  right: 16px;
+  bottom: 20px;
+  z-index: 40;
+  display: inline-flex;
+  height: 44px;
+  width: 44px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9999px;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  background: linear-gradient(135deg, #2563eb 0%, #5145e5 55%, #4c1d95 100%);
+  color: #ffffff;
+  box-shadow: 0 12px 28px -8px rgba(81, 69, 229, 0.55);
+  cursor: pointer;
+  transition:
+    opacity 0.25s ease,
+    transform 0.25s cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 0.2s ease;
+}
+
+@media (min-width: 640px) {
+  .niyamo-scroll-top {
+    right: 24px;
+    bottom: 22px;
+    height: 46px;
+    width: 46px;
+  }
+}
+
+.niyamo-scroll-top.is-hidden {
+  opacity: 0;
+  pointer-events: none;
+  transform: translate3d(0, 18px, 0) scale(0.92);
+}
+
+.niyamo-scroll-top.is-visible {
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(1);
+}
+
+.niyamo-scroll-top.is-visible:hover {
+  transform: translate3d(0, -3px, 0) scale(1.04);
+  box-shadow: 0 16px 34px -8px rgba(76, 29, 149, 0.65);
+}
+
+.niyamo-scroll-top:focus-visible {
+  outline: 2px solid #5eead4;
+  outline-offset: 3px;
+}
+
+.niyamo-scroll-top-ring {
+  position: absolute;
+  inset: -1px;
+  height: calc(100% + 2px);
+  width: calc(100% + 2px);
+  transform: rotate(-90deg);
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .niyamo-ambient-card {
+    animation: none;
+    opacity: 1;
+    transform: none;
+  }
+
+  .niyamo-faq-icon,
+  .niyamo-scroll-top {
+    transition: none;
+  }
+}

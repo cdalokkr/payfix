@@ -5,18 +5,17 @@ import { useRouter } from "next/navigation"
 import { useForm } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { loginSchema, type LoginInput } from "@/lib/validations/auth"
-import { Mail, ArrowRight, AlertCircle, Check, User } from "lucide-react"
+import { ArrowRight, AlertCircle, User } from "lucide-react"
 import { motion, AnimatePresence } from "framer-motion"
 import Link from "next/link"
 
 import { Input } from "@/components/auth/ui/input"
 import { PasswordInput } from "@/components/auth/ui/password-input"
 import { Checkbox } from "@/components/auth/ui/checkbox"
-import { Button } from "@/components/auth/ui/button"
-import { GoogleIcon, MicrosoftIcon } from "@/components/auth/ui/icons"
+import LoginCard from "@/components/auth/LoginCard"
+import AuthFooter from "@/components/auth/AuthFooter"
 import { trpc } from "@/lib/trpc/client"
 import { useToast } from "@/components/auth/ui/Toast"
-import { cn } from "@/lib/utils"
 import { LoginButton } from "@/components/ui/async-button"
 
 const stagger = {
@@ -321,34 +320,26 @@ export function LoginForm() {
   }
 
   return (
-    <motion.div
-      initial={{ opacity: 0, scale: 0.96, y: 20 }}
-      animate={{ opacity: 1, scale: 1, y: 0 }}
-      transition={{ duration: 0.55, ease: [0.16, 1, 0.3, 1] }}
-      className="glass-panel auth-popup-card w-full max-w-[440px] rounded-[24px] border border-white/60 p-4 sm:p-6 dark:border-slate-800/50"
-    >
-      <motion.div
-        variants={stagger}
-        initial="hidden"
-        animate="show"
-      >
+    <LoginCard>
+      <motion.div variants={stagger} initial="hidden" animate="show">
         {/* Heading */}
-        <motion.div variants={fadeUp} className="text-center sm:text-left mb-5">
-          <h2 className="flex items-center justify-center sm:justify-start gap-2 text-[24px] font-bold tracking-[-0.02em] text-slate-900 dark:text-white">
+        <motion.div variants={fadeUp} className="mb-7">
+          <h2 className="flex items-center gap-2.5 text-[28px] sm:text-[31px] font-bold leading-[1.18] tracking-[-0.025em] text-[#101936] dark:text-white">
             Welcome Back!{" "}
             <motion.span
               animate={{ rotate: [0, 14, -8, 14, 0] }}
               transition={{
                 duration: 1.6,
                 repeat: Infinity,
-                repeatDelay: 3,
+                repeatDelay: 3.5,
               }}
               className="inline-block origin-[70%_70%]"
+              aria-hidden="true"
             >
               👋
             </motion.span>
           </h2>
-          <p className="hidden sm:block mt-2 text-[14px] text-slate-500 dark:text-slate-400">
+          <p className="mt-1.5 text-[13px] text-[#475569] dark:text-slate-400">
             Sign in to your secure NIYAMO workspace.
           </p>
         </motion.div>
@@ -359,7 +350,7 @@ export function LoginForm() {
               initial={{ opacity: 0, y: -10 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.95 }}
-              className="p-3 mb-4 rounded-xl bg-red-50 dark:bg-red-950/20 border border-red-200 dark:border-red-900/30 flex items-center gap-2.5 text-[12px] sm:text-[13px] font-medium text-red-600 dark:text-red-400"
+              className="p-3.5 mb-5 rounded-xl bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/40 flex items-center gap-2.5 text-[13px] font-medium text-red-600 dark:text-red-400"
               role="alert"
             >
               <AlertCircle className="h-5 w-5 flex-shrink-0" />
@@ -372,7 +363,7 @@ export function LoginForm() {
         <motion.form
           variants={fadeUp}
           onSubmit={handleSubmit(onSubmit)}
-          className="space-y-3.5"
+          className="space-y-4"
           noValidate
         >
           <Input
@@ -390,13 +381,14 @@ export function LoginForm() {
           <PasswordInput
             label="Password"
             id="login-password"
+            placeholder="Enter your password"
             error={fieldErrors.password || errors.password?.message}
             autoComplete="current-password"
             disabled={loading}
             {...register("password")}
           />
 
-          <div className="flex items-center justify-between pt-1">
+          <div className="flex items-center justify-between pt-1 pb-1">
             <Checkbox
               checked={remember}
               onChange={(checked) => setValue("remember" as any, checked)}
@@ -404,7 +396,7 @@ export function LoginForm() {
             />
             <Link
               href="#"
-              className="text-[13px] font-semibold text-brand-primary hover:text-brand-hover transition-colors"
+              className="text-[14px] font-semibold text-[#5145E5] hover:text-[#3D31D1] transition-colors dark:text-[#818CF8] dark:hover:text-[#A5B4FC]"
             >
               Forgot password?
             </Link>
@@ -417,9 +409,9 @@ export function LoginForm() {
             loadingText="Verifying identity..."
             successText="Access granted!"
             errorText="Invalid credentials"
-            className="btn-primary h-[38px] rounded-[10px] text-[14px] font-semibold mt-2 group w-full flex items-center justify-center"
+            className="btn-primary h-[38px] rounded-[10px] text-[14px] font-semibold tracking-[-0.01em] mt-2 group w-full flex items-center justify-center"
             icons={{
-              idle: null
+              idle: null,
             }}
           >
             <span className="flex items-center justify-center gap-2">
@@ -432,45 +424,15 @@ export function LoginForm() {
           </LoginButton>
         </motion.form>
 
-        {/* Divider */}
-        <motion.div
-          variants={fadeUp}
-          className="my-5 flex items-center gap-3 select-none"
-        >
-          <div className="h-px flex-1 bg-slate-200/70 dark:bg-slate-800/70" />
-          <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-            or continue with
-          </span>
-          <div className="h-px flex-1 bg-slate-200/70 dark:bg-slate-800/70" />
-        </motion.div>
-
-        {/* Social buttons */}
-        <motion.div variants={fadeUp} className="grid grid-cols-2 gap-3">
-          <Button variant="secondary" type="button" fullWidth>
-            <GoogleIcon className="h-4 w-4" />
-            <span className="text-[13px] font-semibold">Google</span>
-          </Button>
-          <Button variant="secondary" type="button" fullWidth>
-            <MicrosoftIcon className="h-4 w-4" />
-            <span className="text-[13px] font-semibold">Microsoft</span>
-          </Button>
-        </motion.div>
-
         {/* Footer */}
-        <motion.p
-          variants={fadeUp}
-          className="mt-5 text-center text-[13px] text-slate-500 dark:text-slate-400 select-none"
-        >
-          Don&apos;t have an account?{" "}
-          <Link
+        <motion.div variants={fadeUp}>
+          <AuthFooter
+            promptText="Don't have an account?"
+            linkText="Sign up"
             href="/signup"
-            prefetch={true}
-            className="font-semibold text-brand-primary hover:text-brand-hover transition-colors"
-          >
-            Sign up
-          </Link>
-        </motion.p>
+          />
+        </motion.div>
       </motion.div>
-    </motion.div>
+    </LoginCard>
   )
 }

@@ -1,73 +1,59 @@
 "use client";
 
-import { motion } from "framer-motion";
 import {
-  CircleCheck,
-  Wallet,
+  CalendarCheck2,
+  Coins,
   CalendarDays,
-  ClipboardCheck,
-  BarChart3,
+  CheckCircle2,
 } from "lucide-react";
+import FeatureItem from "@/components/brand/FeatureItem";
+import { cn } from "@/lib/utils";
 
 const FEATURES = [
   {
-    icon: CircleCheck,
+    icon: CalendarCheck2,
     title: "Real-time Attendance",
-    desc: "Track presence with accuracy",
+    description: "Track presence with accuracy",
+    iconClassName: "text-[#2563EB] dark:text-[#60A5FA]",
+    containerClassName:
+      "bg-[#EFF6FF] border-[#DBEAFE] dark:bg-blue-950/50 dark:border-blue-800/50",
   },
   {
-    icon: Wallet,
+    icon: Coins,
     title: "Payroll & Payslips",
-    desc: "Automated salary management",
+    description: "Automated salary management",
+    iconClassName: "text-[#6D28D9] dark:text-[#A78BFA]",
+    containerClassName:
+      "bg-[#F3EEFF] border-[#E4DAFF] dark:bg-violet-950/50 dark:border-violet-800/50",
   },
   {
     icon: CalendarDays,
     title: "Leave Management",
-    desc: "Simple leave tracking & approval",
+    description: "Simple leave tracking & approval",
+    iconClassName: "text-[#EA580C] dark:text-[#FB923C]",
+    containerClassName:
+      "bg-[#FFF4EC] border-[#FFE3CE] dark:bg-orange-950/50 dark:border-orange-800/50",
   },
   {
-    icon: ClipboardCheck,
+    icon: CheckCircle2,
     title: "Task & Project Management",
-    desc: "Assign, track and complete tasks",
-  },
-  {
-    icon: BarChart3,
-    title: "HR Analytics",
-    desc: "Powerful insights for better decisions",
+    description: "Assign, track and complete tasks",
+    iconClassName: "text-[#059669] dark:text-[#34D399]",
+    containerClassName:
+      "bg-[#ECFDF5] border-[#C6F6DE] dark:bg-emerald-950/50 dark:border-emerald-800/50",
   },
 ];
 
-export default function FeatureList() {
+interface FeatureListProps {
+  className?: string;
+}
+
+export default function FeatureList({ className }: FeatureListProps) {
   return (
-    <div className="space-y-3">
-      {FEATURES.map((f, i) => {
-        const Icon = f.icon;
-        return (
-          <motion.div
-            key={f.title}
-            initial={{ opacity: 0, x: -16 }}
-            animate={{ opacity: 1, x: 0 }}
-            transition={{
-              delay: 0.25 + i * 0.06,
-              duration: 0.4,
-              ease: [0.16, 1, 0.3, 1],
-            }}
-            className="flex items-center gap-3"
-          >
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-blue-50 border border-blue-100/60 dark:bg-blue-900/20 dark:border-blue-800/30">
-              <Icon size={17} className="text-brand-primary" strokeWidth={1.8} />
-            </div>
-            <div>
-              <p className="text-[14px] lg:text-[15px] font-medium text-slate-800 dark:text-slate-200 leading-tight">
-                {f.title}
-              </p>
-              <p className="text-[12px] lg:text-[13px] text-slate-500 dark:text-slate-400 leading-relaxed">
-                {f.desc}
-              </p>
-            </div>
-          </motion.div>
-        );
-      })}
-    </div>
+    <ul className={cn("space-y-4 lg:space-y-5", className)}>
+      {FEATURES.map((feature, index) => (
+        <FeatureItem key={feature.title} {...feature} index={index} />
+      ))}
+    </ul>
   );
 }

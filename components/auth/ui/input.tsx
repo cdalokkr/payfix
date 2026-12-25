@@ -21,30 +21,30 @@ const Input = React.forwardRef<HTMLInputElement, InputProps>(
         <label
           htmlFor={inputId}
           className={cn(
-            "block text-[13px] font-medium mb-1.5 transition-colors duration-200",
+            "block text-[14px] font-semibold mb-1.5 transition-colors duration-200",
             focused
-              ? "text-brand-primary"
-              : "text-slate-600 dark:text-slate-400"
+              ? "text-[#5145E5] dark:text-[#818CF8]"
+              : "text-[#101936] dark:text-slate-200"
           )}
         >
           {label}
         </label>
         <div
           className={cn(
-            "glass-input relative flex items-center rounded-[12px] transition-all duration-300",
+            "glass-input relative flex items-center rounded-[12px] transition-all duration-200",
             focused &&
-              "border-brand-primary ring-[3px] ring-brand-primary/10",
-            error && "border-red-400 ring-[3px] ring-red-400/10",
-            !focused && !error && "hover:border-slate-300 dark:hover:border-slate-700"
+              "border-[#5145E5] ring-[3px] ring-[#5145E5]/15",
+            error && "border-red-400 ring-[3px] ring-red-400/15",
+            !focused && !error && "hover:border-[#CBD5E1] dark:hover:border-slate-600"
           )}
         >
           {icon && (
             <span
               className={cn(
-                "absolute left-2.5 pointer-events-none transition-colors duration-200",
+                "absolute left-3.5 pointer-events-none transition-colors duration-200",
                 focused
-                  ? "text-brand-primary"
-                  : "text-slate-800 dark:text-slate-300"
+                  ? "text-[#5145E5] dark:text-[#818CF8]"
+                  : "text-[#475569] dark:text-slate-400"
               )}
               aria-hidden
             >
@@ -64,8 +64,8 @@ const Input = React.forwardRef<HTMLInputElement, InputProps>(
             }}
             placeholder={placeholder || label}
             className={cn(
-              "w-full rounded-[12px] bg-transparent h-[38px] px-2.5 text-[14px] text-slate-900 placeholder-slate-400/60 focus:outline-none dark:text-slate-100 dark:placeholder-slate-600",
-              icon && "pl-8.5",
+              "w-full rounded-[12px] bg-transparent h-[38px] px-3 text-[14px] placeholder:text-[13px] sm:placeholder:text-[14px] text-[#101936] placeholder-[#94A3B8] focus:outline-none dark:text-slate-100 dark:placeholder-slate-500",
+              icon && "pl-9",
               className
             )}
             aria-invalid={!!error}

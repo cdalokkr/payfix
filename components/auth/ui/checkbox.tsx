@@ -29,13 +29,13 @@ const Checkbox = React.forwardRef<
       checked={checked}
       onCheckedChange={handleChange}
       className={cn(
-        "peer size-[18px] shrink-0 rounded-md border border-slate-300 transition-all outline-none focus-visible:border-brand-primary focus-visible:ring-[3px] focus-visible:ring-brand-primary/10 disabled:cursor-not-allowed disabled:opacity-50 data-[state=checked]:border-brand-primary data-[state=checked]:bg-brand-primary data-[state=checked]:text-white shadow-sm dark:border-slate-800 dark:bg-slate-950/60 dark:hover:border-slate-700 cursor-pointer",
+        "peer size-[18px] shrink-0 rounded-[5px] border border-[#CBD5E1] transition-all outline-none focus-visible:border-[#5145E5] focus-visible:ring-[3px] focus-visible:ring-[#5145E5]/15 disabled:cursor-not-allowed disabled:opacity-50 data-[state=checked]:border-[#5145E5] data-[state=checked]:bg-[#5145E5] data-[state=checked]:text-white shadow-xs dark:border-slate-700 dark:bg-slate-950/60 dark:hover:border-slate-600 cursor-pointer",
         className
       )}
       {...props}
     >
       <CheckboxPrimitive.Indicator className="grid place-content-center text-current transition-none">
-        <Check size={11} strokeWidth={3} className="text-white" />
+        <Check size={12} strokeWidth={3} className="text-white" />
       </CheckboxPrimitive.Indicator>
     </CheckboxPrimitive.Root>
   );
@@ -44,7 +44,7 @@ const Checkbox = React.forwardRef<
     return (
       <label
         className={cn(
-          "flex cursor-pointer select-none items-center gap-2.5 text-[13px] text-slate-600 dark:text-slate-400",
+          "flex cursor-pointer select-none items-center gap-2.5 text-[14px] text-[#334155] dark:text-slate-300",
           className
         )}
       >

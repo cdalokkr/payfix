@@ -1,5 +1,5 @@
 import type { Metadata } from 'next'
-import NiyamoParallaxSite from '@/components/landing/NiyamoParallaxSite'
+import NiyamoHomeSite from '@/components/landing/NiyamoHomeSite'
 
 export const metadata: Metadata = {
   title: 'NIYAMO — Biometric Attendance, Geofencing & Automated Payroll Cloud',
@@ -8,5 +8,5 @@ export const metadata: Metadata = {
 }
 
 export default async function HomePage() {
-  return <NiyamoParallaxSite />
+  return <NiyamoHomeSite />
 }
