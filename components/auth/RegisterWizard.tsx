@@ -1,11 +1,12 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
 import { AnimatePresence, motion } from "framer-motion";
 import { AlertCircle } from "lucide-react";
 import { useToast } from "@/components/auth/ui/Toast";
 import { trpc } from "@/lib/trpc/client";
+import LoginCard from "./LoginCard";
+import AuthFooter from "./AuthFooter";
 import Stepper from "./Stepper";
 import PersonalStep from "./steps/PersonalStep";
 import CompanyStep from "./steps/CompanyStep";
@@ -75,12 +76,7 @@ export default function RegisterWizard() {
   }
 
   return (
-    <motion.div
-      initial={{ opacity: 0, scale: 0.96, y: 20 }}
-      animate={{ opacity: 1, scale: 1, y: 0 }}
-      transition={{ duration: 0.55, ease: [0.16, 1, 0.3, 1] }}
-      className="glass-panel auth-popup-card w-full max-w-[460px] rounded-[24px] border border-white/60 p-4 sm:p-6 dark:border-slate-800/50"
-    >
+    <LoginCard className="max-w-[540px]">
       {step < 4 && <Stepper current={step} />}
 
       {error && (
@@ -130,16 +126,12 @@ export default function RegisterWizard() {
       </div>
 
       {step === 1 && (
-        <p className="mt-6 text-center text-[13px] text-slate-500 dark:text-slate-400 select-none">
-          Already have an account?{" "}
-          <Link
-            href="/login"
-            className="font-semibold text-brand-primary hover:text-brand-hover transition-colors"
-          >
-            Sign in
-          </Link>
-        </p>
+        <AuthFooter
+          promptText="Already have an account?"
+          linkText="Sign in"
+          href="/login"
+        />
       )}
-    </motion.div>
+    </LoginCard>
   );
 }

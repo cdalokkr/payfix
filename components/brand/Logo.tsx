@@ -5,6 +5,7 @@ import { cn } from "@/lib/utils";
 
 interface LogoProps {
   className?: string;
+  textClassName?: string;
   showText?: boolean;
   size?: "sm" | "md" | "lg" | "xl";
 }
@@ -79,6 +80,7 @@ function FlatBrandMark({ className }: { className?: string }) {
  */
 export default function Logo({
   className,
+  textClassName,
   showText = true,
   size = "md",
 }: LogoProps) {
@@ -118,7 +120,8 @@ export default function Logo({
         <span
           className={cn(
             "font-extrabold leading-none tracking-tight text-brand-primary",
-            sizeClasses.text
+            sizeClasses.text,
+            textClassName
           )}
         >
           NIYAMO

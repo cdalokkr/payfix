@@ -6,7 +6,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { cn } from "@/lib/utils";
 
 interface PasswordInputProps
-  extends Omit<InputHTMLAttributes<HTMLInputElement>, "type" | "placeholder"> {
+  extends Omit<InputHTMLAttributes<HTMLInputElement>, "type"> {
   label: string;
   error?: string;
   showStrength?: boolean;
@@ -25,7 +25,7 @@ function getStrength(val: string) {
 }
 
 const PasswordInput = forwardRef<HTMLInputElement, PasswordInputProps>(
-  ({ label, error, showStrength = false, className, id, value, ...props }, ref) => {
+  ({ label, error, showStrength = false, className, id, value, placeholder, ...props }, ref) => {
     const [focused, setFocused] = useState(false);
     const [visible, setVisible] = useState(false);
     const inputId = id ?? "password";
@@ -52,32 +52,32 @@ const PasswordInput = forwardRef<HTMLInputElement, PasswordInputProps>(
         <label
           htmlFor={inputId}
           className={cn(
-            "block text-[13px] font-medium mb-1.5 transition-colors duration-200",
+            "block text-[14px] font-semibold mb-1.5 transition-colors duration-200",
             focused
-              ? "text-brand-primary"
-              : "text-slate-600 dark:text-slate-400"
+              ? "text-[#5145E5] dark:text-[#818CF8]"
+              : "text-[#101936] dark:text-slate-200"
           )}
         >
           {label}
         </label>
         <div
           className={cn(
-            "glass-input relative flex items-center rounded-[12px] transition-all duration-300",
-            focused && "border-brand-primary ring-[3px] ring-brand-primary/10",
-            error && "border-red-400 ring-[3px] ring-red-400/10",
-            !focused && !error && "hover:border-slate-300 dark:hover:border-slate-700"
+            "glass-input relative flex items-center rounded-[12px] transition-all duration-200",
+            focused && "border-[#5145E5] ring-[3px] ring-[#5145E5]/15",
+            error && "border-red-400 ring-[3px] ring-red-400/15",
+            !focused && !error && "hover:border-[#CBD5E1] dark:hover:border-slate-600"
           )}
         >
           <span
             className={cn(
-              "absolute left-2.5 pointer-events-none transition-colors duration-200",
+              "absolute left-3.5 pointer-events-none transition-colors duration-200",
               focused
-                ? "text-brand-primary"
-                : "text-slate-800 dark:text-slate-300"
+                ? "text-[#5145E5] dark:text-[#818CF8]"
+                : "text-[#475569] dark:text-slate-400"
             )}
             aria-hidden
           >
-            <Lock size={16} />
+            <Lock size={17} />
           </span>
           <input
             ref={ref}
@@ -92,28 +92,30 @@ const PasswordInput = forwardRef<HTMLInputElement, PasswordInputProps>(
               setFocused(false);
               props.onBlur?.(e);
             }}
-            placeholder={label}
+            placeholder={placeholder || "Enter your password"}
             className={cn(
-              "w-full rounded-[12px] bg-transparent h-[38px] pl-8.5 pr-9.5 text-[14px] text-slate-900 placeholder-slate-400/60 focus:outline-none dark:text-slate-100 dark:placeholder-slate-600",
+              "w-full rounded-[12px] bg-transparent h-[38px] pl-9.5 pr-10 text-[14px] text-[#101936] placeholder-[#94A3B8] focus:outline-none dark:text-slate-100 dark:placeholder-slate-500",
               className
             )}
             aria-invalid={!!error}
+            aria-describedby={error ? `${inputId}-error` : undefined}
             {...props}
           />
           <button
             type="button"
             onClick={() => setVisible(!visible)}
-            className="absolute right-2 p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 transition-colors rounded-lg cursor-pointer"
-            tabIndex={-1}
+            className="absolute right-1.5 flex h-8 w-8 items-center justify-center text-[#64748B] hover:text-[#101936] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5145E5]/40 dark:text-slate-400 dark:hover:text-slate-200 transition-colors rounded-lg cursor-pointer"
             aria-label={visible ? "Hide password" : "Show password"}
+            aria-pressed={visible}
           >
-            {visible ? <EyeOff size={15} /> : <Eye size={15} />}
+            {visible ? <EyeOff size={16} /> : <Eye size={16} />}
           </button>
         </div>
 
         <AnimatePresence>
           {error && (
             <motion.p
+              id={`${inputId}-error`}
               role="alert"
               initial={{ opacity: 0, height: 0, marginTop: 0 }}
               animate={{ opacity: 1, height: "auto", marginTop: 4 }}
