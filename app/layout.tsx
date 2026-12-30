@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from 'next'
-import { Inter, Outfit } from 'next/font/google'
+import { Bricolage_Grotesque, Google_Sans, Inter, Outfit } from 'next/font/google'
 import './globals.css'
 import { TRPCProvider } from '@/lib/trpc/provider'
 import { ThemeProvider } from '@/components/theme-provider'
@@ -19,6 +19,21 @@ const outfit = Outfit({
   display: 'swap',
   preload: true,
   variable: '--font-outfit',
+})
+
+const bricolageGrotesque = Bricolage_Grotesque({
+  subsets: ['latin'],
+  display: 'swap',
+  preload: true,
+  variable: '--font-bricolage',
+})
+
+const googleSans = Google_Sans({
+  subsets: ['latin'],
+  weight: ['400', '500', '600', '700'],
+  display: 'swap',
+  preload: true,
+  variable: '--font-google-sans',
 })
 
 export const viewport: Viewport = {
@@ -136,7 +151,7 @@ export default function RootLayout({
           <DynamicTenantTheme />
         </Suspense>
       </head>
-      <body className={`${inter.variable} ${outfit.variable} font-sans antialiased`} suppressHydrationWarning={true}>
+      <body className={`${inter.variable} ${outfit.variable} ${bricolageGrotesque.variable} ${googleSans.variable} font-sans antialiased`} suppressHydrationWarning={true}>
         <ThemeProvider
           attribute="class"
           defaultTheme="light"

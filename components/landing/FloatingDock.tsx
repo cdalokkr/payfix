@@ -26,9 +26,9 @@ export default function FloatingDock() {
     let rafId = 0;
     const updateVisibility = () => {
       const vh = window.innerHeight;
-      const enteredAttendance = attendanceEl
-        ? attendanceEl.getBoundingClientRect().top <= vh * 0.85
-        : false;
+      const enteredAttendance =
+        window.scrollY > 280 &&
+        (attendanceEl ? attendanceEl.getBoundingClientRect().top <= vh * 0.85 : false);
       const reachedHideZone = hideTrigger
         ? hideTrigger.getBoundingClientRect().top <= vh * 0.85
         : false;
@@ -77,7 +77,7 @@ export default function FloatingDock() {
       aria-label="Section quick navigation"
       aria-hidden={!visible}
       className={cn(
-        'fixed bottom-5 left-1/2 z-40 -translate-x-1/2 transition-all duration-300 ease-out',
+        'fixed bottom-5 left-1/2 z-40 hidden -translate-x-1/2 transition-all duration-300 ease-out lg:block',
         visible ? 'translate-y-0 opacity-100' : 'pointer-events-none translate-y-[140%] opacity-0'
       )}
     >
