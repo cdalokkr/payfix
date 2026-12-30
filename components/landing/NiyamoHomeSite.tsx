@@ -396,7 +396,7 @@ export default function NiyamoHomeSite() {
                   <Link href="/" className="inline-flex flex-col items-start gap-2 focus:outline-none">
                     <Logo
                       size="lg"
-                      className="niyamo-footer-logo text-[#818CF8]"
+                      className="niyamo-footer-logo text-[#5145E5]"
                       textClassName="text-[28px] sm:text-[32px] font-extrabold tracking-[-0.025em] text-white"
                     />
                     <span className="text-[12.5px] font-medium text-[#A5B4FC]">

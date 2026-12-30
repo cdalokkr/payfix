@@ -280,8 +280,20 @@
 
 /* Dark theme high-contrast aqua-mint (#5EEAD4) logo mark on home header & footer */
 .dark .niyamo-home header a[href='/'] svg.shrink-0,
-.niyamo-home footer .niyamo-footer-logo {
+.dark .niyamo-home footer .niyamo-footer-logo {
   color: #5eead4 !important;
+}
+
+/* Light theme footer logo mark on crisp white rounded tile matching scrolled top bar */
+.niyamo-home footer .niyamo-footer-logo svg {
+  background-color: #ffffff;
+  border-radius: 13px;
+  padding: 2px;
+}
+
+.dark .niyamo-home footer .niyamo-footer-logo svg {
+  background-color: transparent;
+  padding: 0;
 }
 
 /* Badge color variants — outer border matches inner chip background color */
