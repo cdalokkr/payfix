@@ -1,8 +1,7 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { type CSSProperties, useEffect, useRef, useState } from 'react';
 import {
-  Activity,
   ArrowRight,
   Bell,
   CalendarCheck2,
@@ -37,6 +36,9 @@ type CaptureMode = 'mobile' | 'kiosk' | 'hardware';
 const CAPTURE_MODES: Array<{
   id: CaptureMode;
   label: string;
+  cardTitle: string;
+  cardMeta: string;
+  accentBg: string;
   title: string;
   detail: string;
   status: string;
@@ -46,6 +48,9 @@ const CAPTURE_MODES: Array<{
   {
     id: 'mobile',
     label: 'Mobile PWA',
+    cardTitle: 'Mobile PWA & Geofence',
+    cardMeta: 'GPS radius & offline cache',
+    accentBg: 'bg-[#2563EB]',
     title: 'Geofenced selfie check-in on any phone',
     detail:
       'Install directly from the browser with MPIN or passkey unlock, GPS geofence validation, active session tracking, and quick access to leaves and payslips.',
@@ -56,16 +61,22 @@ const CAPTURE_MODES: Array<{
   {
     id: 'kiosk',
     label: 'Express Kiosk',
+    cardTitle: '512-d Face Kiosk',
+    cardMeta: 'Passive 3D liveness',
+    accentBg: 'bg-[#02A88E]',
     title: 'Touchless 1:N lobby kiosk terminal',
     detail:
       'Pair any lobby tablet with a 6-digit code for touchless 1:N face matching, passive 3D liveness checks, and single-use anti-replay check-in proofs.',
     status: 'Kiosk 01 • Online',
     badge: 'Anti-Replay Proof',
-    icon: Tablet,
+    icon: ScanFace,
   },
   {
     id: 'hardware',
     label: 'eSSL Bridge',
+    cardTitle: 'eSSL & ADMS Sync',
+    cardMeta: 'Live hardware push',
+    accentBg: 'bg-[#5145E5]',
     title: 'Stream physical biometric terminals live',
     detail:
       'Connect eSSL, TimeWatch, and ZKTeco terminals via ADMS push or local SQL sync—streaming live punches with overnight Day-1 shift attribution.',
@@ -74,7 +85,6 @@ const CAPTURE_MODES: Array<{
     icon: Cpu,
   },
 ];
-
 const MODULE_BLOCKS = [
   {
     id: 'attendance',
@@ -297,8 +307,7 @@ function MobilePwaScreen() {
           <span>Tickets</span>
         </div>
         <div className="flex flex-col items-center gap-0.5 text-slate-400">
-          <span className="flex h-5 w-8 items-center justify-center">
-            <User className="h-3 w-3" />
+          <span className="flex h-5 w-8 items-center justify-center">            <User className="h-3 w-3" />
           </span>
           <span>Profile</span>
         </div>
@@ -545,75 +554,97 @@ export default function PlatformShowcases() {
       <div className="niyamo-att-brand-bg text-white">
         <section
           id="attendance"
-          className="mx-auto max-w-7xl scroll-mt-24 overflow-x-clip px-4 py-14 sm:px-6 lg:px-8 lg:py-20"
+          className="niyamo-section mx-auto max-w-[1160px] scroll-mt-20 overflow-x-clip px-5 sm:px-6 lg:px-8"
         >
+          <div className="mb-8 flex justify-center lg:mb-10">
+            <span className="niyamo-dual-badge niyamo-badge-teal-dark">
+              <span className="niyamo-dual-chip">Unified Attendance Capture</span>
+            </span>
+          </div>
+
           <div className="niyamo-att-grid">
             <div>
-              <p className="inline-flex items-center gap-2 text-[14px] font-semibold text-[#E0E7FF]">
-                <Activity className="h-4 w-4 text-[#5EEAD4]" />
-                <span>Unified Attendance Capture</span>
-              </p>
-              <h2 className="mt-4 text-[34px] font-extrabold leading-[1.08] tracking-[-0.035em] text-white sm:text-[46px]">
+              <h2 className="niyamo-section-h2 text-white">
                 One attendance log.{' '}
                 <span className="niyamo-att-accent">Every way teams punch in.</span>
               </h2>
-              <p className="niyamo-att-desc mt-5 text-[15.5px] leading-[1.6] text-indigo-50/95">
+              <p className="niyamo-att-desc niyamo-section-lede mt-4 text-indigo-50/95">
                 {currentMode.detail}
               </p>
 
-              {/* Segmented Pill Toggle + Auto-Switch Pause/Play Control */}
-              <div className="mt-7 flex flex-wrap items-center gap-3">
-                <div
-                  className="inline-flex flex-wrap items-center gap-1 rounded-full border border-white/20 bg-[#101936]/35 p-1 backdrop-blur-sm"
-                  role="tablist"
-                  aria-label="Attendance capture mode"
-                >
-                  {CAPTURE_MODES.map((item, idx) => {
-                    const isSelected = item.id === mode;
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        role="tab"
-                        aria-selected={isSelected}
-                        onClick={() => setModeIndex(idx)}
+              {/* 3 Interactive Capture Cards (moved from Hero, wired directly to the 3 screens) */}
+              <div
+                className="mt-7 grid max-w-[460px] grid-cols-1 gap-2.5 sm:max-w-none sm:grid-cols-3 lg:max-w-[460px] lg:grid-cols-1"
+                role="tablist"
+                aria-label="Attendance capture mode"
+              >
+                {CAPTURE_MODES.map((item, idx) => {
+                  const isSelected = item.id === mode;
+                  const Icon = item.icon;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={isSelected}
+                      onClick={() => setModeIndex(idx)}
+                      className={cn('niyamo-att-mode-card', isSelected && 'is-active')}
+                    >
+                      <span
                         className={cn(
-                          'rounded-full px-4 py-2 text-[13px] font-bold transition-all duration-200 cursor-pointer',
-                          isSelected
-                            ? 'bg-white text-[#101936] shadow-sm'
-                            : 'text-indigo-100 hover:text-white'
+                          'flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] text-white',
+                          item.accentBg
                         )}
                       >
-                        {item.label}
-                      </button>
-                    );
-                  })}
-                </div>
+                        <Icon className="h-[18px] w-[18px]" strokeWidth={2} />
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <p
+                          className={cn(
+                            'text-[14px] font-bold leading-snug',
+                            isSelected ? 'text-[#101936]' : 'text-white'
+                          )}
+                        >
+                          {item.cardTitle}
+                        </p>
+                        <p
+                          className={cn(
+                            'text-[12.5px] leading-snug',
+                            isSelected ? 'text-[#475569]' : 'text-indigo-200/80'
+                          )}
+                        >
+                          {item.cardMeta}
+                        </p>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
 
+              {/* Compact High-Contrast Live Status Line + Auto-Switch Pause/Play */}
+              <div className="mt-5 flex flex-wrap items-center gap-3">
                 <button
                   type="button"
                   onClick={() => setUserPaused((p) => !p)}
                   aria-pressed={userPaused}
                   aria-label={userPaused ? 'Resume auto switch' : 'Pause auto switch'}
-                  className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-white/25 bg-white/12 text-white transition-colors hover:bg-white hover:text-[#5145E5] cursor-pointer"
+                  className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-white/25 bg-white/12 text-white transition-colors hover:bg-white hover:text-[#5145E5] cursor-pointer"
                 >
                   {isPaused ? <Play className="h-3.5 w-3.5" /> : <Pause className="h-3.5 w-3.5" />}
                 </button>
-              </div>
-
-              {/* Compact High-Contrast Live Status Line */}
-              <div className="niyamo-att-badge-row mt-4">
-                <span className="niyamo-att-badge niyamo-att-badge-live">
-                  <span className="niyamo-att-dot" aria-hidden="true" />
-                  {currentMode.status}
-                </span>
-                <span className="niyamo-att-badge niyamo-att-badge-info">
-                  <ShieldCheck className="h-3 w-3 text-[#5EEAD4]" aria-hidden="true" />
-                  {currentMode.badge}
-                </span>
-                {isHovered && !userPaused && (
-                  <span className="text-[11px] font-semibold text-[#5EEAD4]">Paused on hover</span>
-                )}
+                <div className="niyamo-att-badge-row">
+                  <span className="niyamo-att-badge niyamo-att-badge-live">
+                    <span className="niyamo-att-dot" aria-hidden="true" />
+                    {currentMode.status}
+                  </span>
+                  <span className="niyamo-att-badge niyamo-att-badge-info">
+                    <ShieldCheck className="h-3 w-3 text-[#5EEAD4]" aria-hidden="true" />
+                    {currentMode.badge}
+                  </span>
+                  {isHovered && !userPaused && (
+                    <span className="text-[11.5px] font-semibold text-[#5EEAD4]">Paused on hover</span>
+                  )}
+                </div>
               </div>
             </div>
 
@@ -646,50 +677,51 @@ export default function PlatformShowcases() {
         </section>
       </div>
 
-      {/* BAND 3: Light Platform Modules Grid (4x2 Horizontal Cards) */}
+      {/* BAND 3: Light Platform Modules Grid (Responsive Mobile Row -> 2-Col Tablet -> 4-Col Desktop) */}
       <section
         id="modules"
-        className="niyamo-modules-light-bg relative scroll-mt-24 overflow-x-clip pt-14 pb-8 lg:pt-20 lg:pb-10"
+        className="niyamo-modules-light-bg relative scroll-mt-20 overflow-x-clip pt-16 pb-4 sm:pt-20 lg:pt-24 lg:pb-8"
       >
-        <div className="relative z-10 mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-          <div className="mx-auto max-w-2xl text-center">
-            <p className="inline-flex items-center gap-2 rounded-full border border-[#E0DCFF] bg-[#EDEBFF] px-3.5 py-1.5 text-[12.5px] font-semibold text-[#5145E5] dark:border-indigo-800/60 dark:bg-indigo-950/60 dark:text-[#A5B4FC]">
-              <ShieldCheck className="h-3.5 w-3.5" />
-              <span>Platform Modules</span>
-            </p>
-            <h2 className="mt-4 text-[32px] font-extrabold leading-[1.1] tracking-[-0.03em] text-[#101936] dark:text-white sm:text-[44px]">
+        <div className="relative z-10 mx-auto max-w-[1160px] px-5 sm:px-6 lg:px-8">
+          <div className="mx-auto max-w-[760px] text-center">
+            <span className="niyamo-dual-badge niyamo-badge-indigo">
+              <span className="niyamo-dual-chip">Platform Modules</span>
+            </span>
+            <h2 className="niyamo-section-h2 mt-4 text-[#101936] dark:text-white">
               Every module,{' '}
-              <span className="bg-gradient-to-r from-[#5145E5] to-[#7C3AED] bg-clip-text text-transparent">
-                working together.
-              </span>
+              <span className="niyamo-modules-gradient-text">working together.</span>
             </h2>
-            <p className="mx-auto mt-3.5 max-w-xl text-[15px] leading-[1.55] text-[#475569] dark:text-slate-400 sm:text-[16px]">
+            <p className="niyamo-section-lede mx-auto mt-4 text-[#475569] dark:text-slate-400">
               A fully integrated workforce suite that connects your people, processes, and payroll —
               with zero spreadsheets.
             </p>
           </div>
 
-          {/* 4x2 Horizontal Module Cards */}
-          <div className="mt-10 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:mt-12 lg:grid-cols-4 lg:gap-5">
+          {/* 4x2 Responsive Module Cards */}
+          <div className="mt-10 grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 lg:mt-12 lg:grid-cols-4 lg:gap-5">
             {MODULE_BLOCKS.map((mod) => {
               const Icon = mod.icon;
               return (
                 <article key={mod.id} className="niyamo-module-card">
                   <div
                     className="niyamo-module-icon"
-                    style={{ background: mod.gradient, boxShadow: mod.shadow }}
+                    style={
+                      {
+                        background: mod.gradient,
+                        '--mod-shadow': mod.shadow,
+                      } as CSSProperties
+                    }
                   >
                     <Icon className="h-5 w-5" strokeWidth={2} />
                   </div>
                   <div className="min-w-0 flex-1">
-                    <h3 className="text-[15.5px] font-bold leading-[1.28] tracking-[-0.01em] text-[#101936] dark:text-white">
+                    <h3 className="text-[16px] font-bold leading-[1.28] text-[#101936] dark:text-white sm:text-[16.5px]">
                       {mod.title}
                     </h3>
-                    <p className="mt-1 text-[12.5px] leading-[1.48] text-[#64748B] dark:text-slate-400">
+                    <p className="mt-1 text-[14px] leading-[1.48] text-[#475569] dark:text-slate-400 sm:text-[14.5px]">
                       {mod.description}
                     </p>
                   </div>
-                  <ArrowRight className="niyamo-module-arrow" aria-hidden="true" />
                 </article>
               );
             })}
