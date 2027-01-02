@@ -566,7 +566,7 @@ export default function PlatformShowcases() {
             <div>
               <h2 className="niyamo-section-h2 text-white">
                 One attendance log.{' '}
-                <span className="niyamo-att-accent">Every way teams punch in.</span>
+                <span className="niyamo-att-accent block">Every way teams punch in.</span>
               </h2>
               <p className="niyamo-att-desc niyamo-section-lede mt-4 text-indigo-50/95">
                 {currentMode.detail}
