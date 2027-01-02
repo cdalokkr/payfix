@@ -86,9 +86,9 @@
 }
 
 .niyamo-site-header.is-scrolled {
-  background-color: #ffffff;
-  border-bottom: 1px solid rgba(15, 23, 42, 0.08);
-  box-shadow: 0 4px 20px -12px rgba(15, 23, 42, 0.14);
+  background-color: #0e1432;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: 0 6px 24px -14px rgba(0, 0, 0, 0.45);
 }
 
 .dark .niyamo-site-header.is-scrolled {
@@ -165,12 +165,12 @@
 }
 
 .niyamo-site-header.is-scrolled .niyamo-nav-link {
-  color: #334155;
+  color: rgba(255, 255, 255, 0.88);
 }
 
 .niyamo-site-header.is-scrolled .niyamo-nav-link:hover {
-  color: #5145e5;
-  background-color: rgba(81, 69, 229, 0.08);
+  color: #ffffff;
+  background-color: rgba(81, 69, 229, 0.28);
 }
 
 .dark .niyamo-site-header.is-scrolled .niyamo-nav-link {
@@ -180,6 +180,78 @@
 .dark .niyamo-site-header.is-scrolled .niyamo-nav-link:hover {
   color: #5eead4;
   background-color: rgba(94, 234, 212, 0.12);
+}
+
+/* Active section highlight pill moved from removed bottom dock to top bar */
+.niyamo-site-header.is-scrolled .niyamo-nav-link.is-active,
+.niyamo-site-header.is-scrolled .niyamo-nav-link.is-active:hover,
+.dark .niyamo-site-header.is-scrolled .niyamo-nav-link.is-active,
+.dark .niyamo-site-header.is-scrolled .niyamo-nav-link.is-active:hover {
+  background-color: #5145e5;
+  color: #ffffff;
+  box-shadow: 0 6px 18px -4px rgba(81, 69, 229, 0.55);
+}
+
+/* Top bar brand logo & app name colors (Light idle vs Light scrolled #0E1432) */
+.niyamo-home header a[href='/'] svg.shrink-0 {
+  color: #5145e5;
+  transition: background-color 0.18s ease, padding 0.18s ease;
+}
+
+.niyamo-home header a[href='/'] span {
+  color: #0e1432;
+  transition: color 0.18s ease;
+}
+
+.dark .niyamo-home header a[href='/'] span {
+  color: #ffffff;
+}
+
+.niyamo-home .niyamo-site-header.is-scrolled a[href='/'] svg.shrink-0 {
+  background-color: #ffffff;
+  border-radius: 13px;
+  padding: 2px;
+  color: #5145e5;
+}
+
+.niyamo-home .niyamo-site-header.is-scrolled a[href='/'] span {
+  color: #ffffff;
+}
+
+.niyamo-home .niyamo-site-header.is-scrolled .niyamo-signin-ghost {
+  color: rgba(255, 255, 255, 0.92);
+}
+
+.niyamo-home .niyamo-site-header.is-scrolled .niyamo-signin-ghost:hover {
+  border-color: rgba(129, 140, 248, 0.72);
+  background-color: rgba(81, 69, 229, 0.28);
+  color: #ffffff;
+}
+
+.niyamo-home .niyamo-site-header.is-scrolled .niyamo-header-cta {
+  background-color: #5145e5;
+}
+
+.niyamo-home .niyamo-site-header.is-scrolled button[aria-label*='mode' i],
+.niyamo-home .niyamo-site-header.is-scrolled button[aria-label*='theme' i] {
+  background-color: rgba(255, 255, 255, 0.1);
+  border-color: rgba(255, 255, 255, 0.22);
+  color: #f8fafc;
+}
+
+.niyamo-home .niyamo-site-header.is-scrolled button[aria-label*='mode' i] svg,
+.niyamo-home .niyamo-site-header.is-scrolled button[aria-label*='theme' i] svg {
+  color: #f8fafc;
+}
+
+.dark .niyamo-home .niyamo-site-header.is-scrolled a[href='/'] svg.shrink-0 {
+  background-color: transparent;
+  padding: 0;
+  color: #5eead4;
+}
+
+.dark .niyamo-home .niyamo-site-header.is-scrolled button[aria-label*='mode' i] svg {
+  color: #fbbf24;
 }
 
 /* Get Started Band — uses Hero section background surface (light white-lavender / dark indigo-navy) */
@@ -296,10 +368,10 @@
   padding: 0;
 }
 
-/* Badge color variants — outer border matches inner chip background color */
+/* Badge color variants — Hero, Modules & Get Started use #5145E5 fill + #0E1432 border in Light Mode */
 .niyamo-badge-indigo {
   background-color: #eef2ff;
-  border-color: #5145e5;
+  border-color: #0e1432;
 }
 .niyamo-badge-indigo .niyamo-dual-chip {
   background-color: #5145e5;
@@ -309,11 +381,11 @@
   color: #3730a3;
 }
 .dark .niyamo-badge-indigo {
-  background-color: rgba(81, 69, 229, 0.2);
+  background-color: rgba(81, 69, 229, 0.22);
   border-color: #6366f1;
 }
 .dark .niyamo-badge-indigo .niyamo-dual-chip {
-  background-color: #6366f1;
+  background-color: #5145e5;
   color: #ffffff;
 }
 .dark .niyamo-badge-indigo .niyamo-dual-label {
@@ -321,15 +393,15 @@
 }
 
 .niyamo-badge-teal-dark {
-  background-color: rgba(94, 234, 212, 0.14);
-  border-color: #5eead4;
+  background-color: rgba(14, 20, 50, 0.24);
+  border-color: #0e1432;
 }
 .niyamo-badge-teal-dark .niyamo-dual-chip {
-  background-color: #5eead4;
-  color: #062825;
+  background-color: #0e1432;
+  color: #ffffff;
 }
 .niyamo-badge-teal-dark .niyamo-dual-label {
-  color: #ccfbf1;
+  color: #ffffff;
 }
 
 .niyamo-badge-violet-dark {
@@ -368,26 +440,26 @@
 }
 
 .niyamo-badge-emerald {
-  background-color: #ecfdf5;
-  border-color: #02a88e;
+  background-color: #eef2ff;
+  border-color: #0e1432;
 }
 .niyamo-badge-emerald .niyamo-dual-chip {
-  background-color: #02a88e;
+  background-color: #5145e5;
   color: #ffffff;
 }
 .niyamo-badge-emerald .niyamo-dual-label {
-  color: #065f46;
+  color: #0e1432;
 }
 .dark .niyamo-badge-emerald {
-  background-color: rgba(16, 185, 129, 0.16);
-  border-color: #34d399;
+  background-color: rgba(81, 69, 229, 0.22);
+  border-color: #6366f1;
 }
 .dark .niyamo-badge-emerald .niyamo-dual-chip {
-  background-color: #34d399;
-  color: #06281f;
+  background-color: #5145e5;
+  color: #ffffff;
 }
 .dark .niyamo-badge-emerald .niyamo-dual-label {
-  color: #d1fae5;
+  color: #e0e7ff;
 }
 
 /* Hero surface — crisp bright canvas smoothly stepping into #4C1D95 attendance band */
@@ -415,12 +487,12 @@
   background-image: radial-gradient(rgba(165, 180, 252, 0.16) 1px, transparent 1px);
 }
 
-/* Luminous hero & modules gradient headline text tuned for both light & dark mode */
+/* Solid #5145E5 second-row headline color on Hero, Modules & Get Started (Light Mode) */
 .niyamo-hero-gradient-text {
-  background: linear-gradient(92deg, #2563eb 0%, #5145e5 52%, #7c3aed 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+  background: none;
+  -webkit-background-clip: border-box;
+  background-clip: border-box;
+  color: #5145e5;
 }
 
 .dark .niyamo-hero-gradient-text {
@@ -431,10 +503,10 @@
 }
 
 .niyamo-modules-gradient-text {
-  background: linear-gradient(90deg, #5145e5 0%, #7c3aed 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+  background: none;
+  -webkit-background-clip: border-box;
+  background-clip: border-box;
+  color: #5145e5;
 }
 
 .dark .niyamo-modules-gradient-text {
@@ -607,7 +679,7 @@
   gap: 8px;
   min-height: 54px;
   border-radius: 9999px;
-  background: linear-gradient(95deg, #2563eb 0%, #5145e5 55%, #6d28d9 100%);
+  background: #5145e5;
   padding: 14px 30px;
   font-size: 16.5px;
   font-weight: 700;
@@ -685,17 +757,17 @@
   color: #ffffff;
 }
 
-/* Attendance section background (#4C1D95 Deep Violet; richer deep violet in dark mode) */
+/* Attendance section background (solid #5145E5 NIYAMO brand indigo) */
 .niyamo-att-brand-bg {
-  background: linear-gradient(135deg, #4c1d95 0%, #3b1782 55%, #312e81 100%);
+  background: #5145e5;
 }
 
 .dark .niyamo-att-brand-bg {
-  background: linear-gradient(135deg, #2e1065 0%, #3b1782 55%, #1e1b4b 100%);
+  background: #5145e5;
 }
 
 .niyamo-att-accent {
-  color: #5eead4;
+  color: #0e1432;
 }
 
 .niyamo-att-badge-row {
@@ -1063,7 +1135,7 @@
   border-top: 1px solid rgba(255, 255, 255, 0.14);
 }
 
-/* Dual-halo emerald highlight icon rings matching Get Started badge */
+/* Dual-halo highlight icon rings matching Get Started badge (#5145E5 fill + #0E1432 border) */
 .niyamo-highlight-ring-emerald {
   display: inline-flex;
   align-items: center;
@@ -1071,8 +1143,8 @@
   flex-shrink: 0;
   border-radius: 9999px;
   padding: 4px;
-  border: 1px solid #02a88e;
-  background-color: #ecfdf5;
+  border: 1px solid #0e1432;
+  background-color: #eef2ff;
 }
 
 .niyamo-highlight-ring-emerald-inner {
@@ -1082,18 +1154,18 @@
   align-items: center;
   justify-content: center;
   border-radius: 9999px;
-  background-color: #02a88e;
+  background-color: #5145e5;
   color: #ffffff;
 }
 
 .dark .niyamo-highlight-ring-emerald {
-  border-color: #34d399;
-  background-color: rgba(16, 185, 129, 0.16);
+  border-color: #6366f1;
+  background-color: rgba(81, 69, 229, 0.22);
 }
 
 .dark .niyamo-highlight-ring-emerald-inner {
-  background-color: #34d399;
-  color: #06281f;
+  background-color: #5145e5;
+  color: #ffffff;
 }
 
 .niyamo-footer-surface p,

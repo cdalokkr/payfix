@@ -15,10 +15,10 @@ import {
 import Logo from '@/components/brand/Logo';
 import BrandHeader from '@/components/auth/BrandHeader';
 import { ThemeToggle } from '@/components/theme-toggle';
-import SiteHeader from '@/components/landing/SiteHeader';
+import SiteHeader, { HeaderNav } from '@/components/landing/SiteHeader';
 import HeroShowcase from '@/components/landing/HeroShowcase';
 import PlatformShowcases from '@/components/landing/PlatformShowcases';
-import FloatingDock from '@/components/landing/FloatingDock';
+
 import ScrollToTopButton from '@/components/landing/ScrollToTopButton';
 import './landing.css';
 
@@ -65,23 +65,7 @@ export default function NiyamoHomeSite() {
             <BrandHeader showTagline={false} />
           </Link>
 
-          <nav
-            aria-label="Primary navigation"
-            className="hidden items-center gap-1.5 lg:flex"
-          >
-            <a href="#attendance" className="niyamo-nav-link">
-              Attendance
-            </a>
-            <a href="#modules" className="niyamo-nav-link">
-              Modules
-            </a>
-            <a href="#security" className="niyamo-nav-link">
-              Security
-            </a>
-            <a href="#faq" className="niyamo-nav-link">
-              FAQ
-            </a>
-          </nav>
+          <HeaderNav />
 
           <div className="flex shrink-0 items-center gap-2 sm:gap-3">
             <ThemeToggle />
@@ -523,8 +507,8 @@ export default function NiyamoHomeSite() {
         </div>
       </main>
 
-      {/* Bottom Floating Glass Pill Navigation Dock */}
-      <FloatingDock />
+
+
 
       {/* Bottom-Right Go To Top Button with Scroll Progress Ring */}
       <ScrollToTopButton />
